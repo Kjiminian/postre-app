@@ -1,12 +1,60 @@
 {
-  "metodologia": "GEM PROYECTOS SOFTWARE V3.0",
-  "proyecto": "K_Sweet — Sistema Integral de Repostería RD",
-  "version": "1.1.0",
-  "fase_actual": "FASE_3_ACTUALIZACION_PRECIOS_PORTALES",
-  "estado": "APROBADO_AUDITADO",
+  "version_metodologia": "3.7.0",
+  "tier_default": "auto",
+  "proyecto": {
+    "nombre": "K_Sweet — Sistema Integral de Repostería RD",
+    "tipo": "brownfield",
+    "stack": "Next.js 14 + TypeScript + Prisma + SQLite + Tailwind CSS + Vitest",
+    "fecha_creacion": "2026-11-11",
+    "ultima_actualizacion": "2026-12-07 11:45:00"
+  },
+  "fase_actual": {
+    "codigo": "F04",
+    "nombre": "Evolución y Mejora Continua bajo GEM V3",
+    "estado": "LISTA_PARA_PLANIFICAR",
+    "fecha_inicio": "2026-12-07"
+  },
+  "fases_completadas": [
+    {
+      "codigo": "F00",
+      "nombre": "Concepción, Requisitos, Reglas y Arquitectura",
+      "estado": "APROBADA",
+      "fecha_cierre": "2026-11-11"
+    },
+    {
+      "codigo": "F01",
+      "nombre": "Núcleo Administrativo, Importación XLSX y Recetas Base",
+      "estado": "APROBADA",
+      "fecha_cierre": "2026-11-13"
+    },
+    {
+      "codigo": "F02",
+      "nombre": "Recetas Madre, Variantes, Presentaciones, Gastos % y Mantenimientos",
+      "estado": "APROBADA",
+      "fecha_cierre": "2026-11-20"
+    },
+    {
+      "codigo": "F03",
+      "nombre": "Actualización de Precios desde Portales RD y Plan B",
+      "estado": "APROBADA CON OBSERVACIONES",
+      "fecha_cierre": "2026-11-20"
+    }
+  ],
+  "metricas": {
+    "requisitos_aprobados": 32,
+    "reglas_negocio_aprobadas": 14,
+    "decisiones_arquitectura": 5,
+    "tests_automatizados": 50,
+    "cobertura_lineas_pct": 0
+  },
+  "auditoria_fiscal": {
+    "ultimo_dictamen": "APROBADA CON OBSERVACIONES",
+    "fecha_ultimo_dictamen": "2026-11-20",
+    "observaciones_abiertas": 0
+  },
   "arquitectura": {
     "framework": "Next.js 14 / TypeScript",
-    "base_datos": "SQLite (ksweet.db) via Prisma",
+    "base_datos": "SQLite (prisma/ksweet.db) via Prisma",
     "estilos": "Tailwind CSS (Crema & Rosa Ciruela)",
     "moneda": "RD$ (DOP)",
     "zona_horaria": "America/Santo_Domingo"
@@ -19,9 +67,10 @@
     { "id": 5, "nombre": "Costos y Precios P = C / (1-M)", "ruta": "/costos-precios", "estado": "IMPLEMENTADO" },
     { "id": 6, "nombre": "Gastos Operativos", "ruta": "/gastos", "estado": "IMPLEMENTADO" },
     { "id": 7, "nombre": "Conversor de Unidades & Densidades", "ruta": "/conversiones", "estado": "IMPLEMENTADO" },
-    { "id": 8, "nombre": "Importación XLSX & Respaldos", "ruta": "/importar", "estado": "IMPLEMENTADO" },
-    { "id": 9, "nombre": "Panel Principal (Dashboard)", "ruta": "/", "estado": "IMPLEMENTADO" },
-    { "id": 10, "nombre": "Actualización de Precios", "ruta": "/actualizacion-precios", "estado": "IMPLEMENTADO" }
+    { "id": 8, "nombre": "Mantenimientos Maestros", "ruta": "/mantenimientos", "estado": "IMPLEMENTADO" },
+    { "id": 9, "nombre": "Importación XLSX & Respaldos", "ruta": "/importar", "estado": "IMPLEMENTADO" },
+    { "id": 10, "nombre": "Panel Principal (Dashboard)", "ruta": "/", "estado": "IMPLEMENTADO" },
+    { "id": 11, "nombre": "Actualización de Precios Portales RD & Plan B", "ruta": "/actualizacion-precios", "estado": "IMPLEMENTADO" }
   ],
   "trazabilidad_excel": {
     "archivo_original": "data/costos_postres_original.xlsx",

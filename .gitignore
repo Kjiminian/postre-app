@@ -1,6 +1,8 @@
 node_modules/
 .next/
 *.db-journal
+*.db-wal
+*.db-shm
 .env*.local
 tsconfig.tsbuildinfo
 

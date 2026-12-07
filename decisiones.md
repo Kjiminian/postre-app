@@ -71,6 +71,7 @@ Seleccionar la arquitectura y el stack tecnológico que mejor cumpla con:
 ### Consecuencias
 * Monorepo / solución unificada donde la UI pública y el panel administrativo comparten tipos, esquemas de validación y base de datos.
 * Cero latencia en llamadas internas y despliegue simple y económico.
+* **Nota de evolución (`P-22`):** Durante `F01`–`F03` el alcance operativo evolucionó hacia una suite privada integral de administración del taller (ventas, cuadre semanal L-D, costeo de recetas madre/variantes, gastos operativos, importación XLSX y actualización de precios RD), conservando íntegramente el stack elegido (`Next.js 14`, `TypeScript`, `Prisma/SQLite`, `Tailwind CSS`, `Zod`, `Vitest`).
 
 ---
 
@@ -102,3 +103,24 @@ Los precios de ingredientes y empaques fluctúan en supermercados y suplidores l
 ### Consecuencias
 * Eliminación de sobrescrituras silenciosas de empaque o costo en recetas.
 * Resiliencia operativa ante bloqueos anti-bot o suplidores locales no digitalizados mediante Plan B unificado en la misma bandeja de aprobación.
+
+---
+
+## DEC-005: Adopción de GEM V3.7 con Risk Tiers Automáticos y Motor de Estado Transaccional
+
+* **Estado:** APROBADA
+* **Fecha:** 2026-12-07
+* **Autor:** Antigravity (Arquitecto)
+* **Aprobador:** Supervisor (Katherine Jiminian)
+
+### Problema
+`GEM_ESTADO.json`, `AGENTS.md`, `requisitos.md`, `reglas_negocio.md` y `roadmap.md` presentaban desalineación de esquema respecto a GEM V3.7 (`gem_state.py` fallaba al leer `fase_actual` como string) y conservaban definiciones preliminares de e-commerce frente a los 11 módulos productivos reales de K_Sweet.
+
+### Decisión
+1. Migrar `GEM_ESTADO.json` y `AGENTS.md` al esquema canónico GEM V3.7 con `tier_default: "auto"` (enrutamiento automático en Tiers 0/1/2), proyecto clasificado `brownfield` y cierre registrado de `F00`–`F03`.
+2. Alinear `context.md`, `requisitos.md` (`RF-001`..`RF-026`, `RNF-001`..`RNF-006`), `reglas_negocio.md` (`RN-001`..`RN-014`) y `roadmap.md` con los 11 módulos implementados sin modificar código productivo ni base de datos.
+3. Incorporar memoria operativa de lecciones en `lecciones.md` (`LES-001`..`LES-003`) y estructura `docs/fases/` + `docs/evidencias/` + reglas `.gitignore` para WAL SQLite.
+
+### Consecuencias
+* `gem_state.py` (`status`, `briefing`, `query`, `trace`, `metrics`, `dashboard`) y `themis_fast_scan.py` operan nativamente con 0 errores.
+* Las siguientes entregas de `F04` contarán con clasificación automática de riesgo y trazabilidad viva de `RF`/`RN`/`DEC`/`LES`.

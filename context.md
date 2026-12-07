@@ -5,9 +5,9 @@
 * **Ubicación:** Santiago, República Dominicana
 * **Zona Horaria:** `America/Santo_Domingo`
 * **Moneda Oficial:** Pesos Dominicanos (`RD$` / `DOP`)
-* **Metodología:** GEM PROYECTOS SOFTWARE V3.0 + THEMIS
-* **Tipología:** Greenfield con Migración e Inspección de Memoria Excel
-* **Versión:** v1.0.0
+* **Metodología:** GEM PROYECTOS SOFTWARE V3.7 + THEMIS
+* **Tipología:** Brownfield Activo (Evolución desde Greenfield + Migración Excel)
+* **Versión:** v1.1.0
 * **Supervisor:** Katherine Jiminian
 * **Antigravity Multi-Agente:** Arquitecto + Fiscal Themis + Ejecutor
 
@@ -31,17 +31,19 @@ Sustituye la gestión dispersa e insegura en hojas de cálculo propensas a error
 
 ---
 
-## 3. LOS 9 MÓDULOS DE INGENIERÍA
+## 3. LOS 11 MÓDULOS DE INGENIERÍA
 
-1. **Ventas:** Registro transaccional (fecha, producto, cliente, cantidad, precio, importe, costo histórico, medio de pago, monto cobrado, saldo pendiente). Agrupaciones y totales por fecha y producto. Catálogo de productos reutilizable. Prohibición expresa de convertir cotizaciones en ventas.
-2. **Cuadre Semanal (Lunes a Domingo):** Facturado, cobrado, pendiente, costo de lo vendido, gastos operativos y resultado neto. Arqueo de efectivo con fondo inicial, efectivo esperado, contado y cálculo de descuadres con alerta de movimientos modificados.
-3. **Ingredientes e Insumos:** Catálogo de insumos con proveedor, precio de empaque, contenido y unidad base. Prohibición de fusionar variantes sin revisión humana.
-4. **Recetas y Costeo:** Rendimiento en porciones, ingredientes vinculados, subrecetas, empaque, mano de obra y costos indirectos. Recálculo automático al actualizar ingredientes con preservación inmutable del costo histórico en ventas.
-5. **Costos y Precios:** Costo de lote, costo unitario, precio sugerido con fórmula matemática de margen sobre venta $P = \frac{C}{1 - M}$, utilidad y margen real vs markup sobre costo.
-6. **Gastos Operativos:** Registro de egresos por fecha, categoría y medio de pago, garantizando no duplicar ingredientes ya cargados en el costo de recetas vendidas.
-7. **Conversiones y Densidad:** Conversiones científicas exactas (g, kg, lb, oz, ml, l, tazas, cucharadas). Exigencia de densidad para pasar de volumen a masa. Catálogo editable de equivalencias del Excel (taza=150g, cda=15g).
-8. **Importación XLSX/CSV e Inspección Excel:** Visualizador con coordenadas de las 34 hojas del Excel original («costos postres calciulos totales 2.xlsx»), conservación de fórmulas originales, mapeador por columnas, prevención de duplicados, exportación CSV y backup/restore JSON.
-9. **Panel General (Dashboard):** Métricas semanales consolidadas, tendencias diarias en barra, productos más vendidos, y alertas de recetas en estado borrador/por revisar.
+1. **Ventas (`/ventas`):** Registro transaccional (fecha, producto/variante/presentación agrupada, cliente, cantidad, precio vigente cargado y congelado, importe, costo histórico, medio de pago, monto cobrado, saldo pendiente). Agrupaciones por fecha y producto. Prohibición de convertir cotizaciones en ventas.
+2. **Cuadre Semanal Lunes a Domingo (`/cuadre`):** Facturado, cobrado, pendiente, costo de lo vendido (COGS), gastos operativos excluyendo doble conteo de compras de insumos y resultado neto. Arqueo de efectivo con fondo inicial, efectivo esperado, contado y alerta `modifiedAfterClose`.
+3. **Ingredientes e Insumos (`/ingredientes`):** Catálogo de insumos y empaques con código secuencial (`PROD-xxx`), proveedor (`SUP-xxx`), categoría (`CAT-xxx`), precio de empaque, factor explícito o conversión estándar, densidad y recálculo en cascada al editar. Prohibición de fusionar variantes sin revisión humana.
+4. **Recetas Madre, Variantes y Presentaciones (`/recetas`):** Recetas madre con ingredientes, subrecetas, mano de obra, gastos indirectos y contingencia única sobre el subtotal; variantes individuales por rendimiento o fracción de lote y presentaciones agrupadas (ej. cajas) con ordenamiento topológico e historial `RecipePriceHistory` sin alterar ventas pasadas.
+5. **Costos y Precios (`/costos-precios`):** Costo exacto de lote, costo unitario, precio sugerido con margen sobre venta $P = \frac{C}{1 - M}$ y recargo sobre costo $P = C \times (1 + R)$, precio de venta vigente manual y simulador de rentabilidad.
+6. **Gastos Operativos (`/gastos`):** Registro de egresos por fecha, categoría, monto fijo o porcentaje sobre monto base y medio de pago, evitando duplicar insumos ya contabilizados en COGS (`isIngredientPurchase`).
+7. **Conversiones y Densidad (`/conversiones`):** Conversiones científicas exactas (`g`, `kg`, `lb`, `oz`, `ml`, `l`, `fl_oz`, `taza`, `cda`), exigencia de densidad específica para cruzar volumen y masa, y catálogo editable de equivalencias del Excel.
+8. **Mantenimientos Maestros (`/mantenimientos`):** Gestión centralizada de proveedores, categorías de productos y gastos, unidades de medida y factores de conversión con códigos secuenciales tolerantes a huecos.
+9. **Importación XLSX/CSV e Inspección Excel (`/importar`):** Visualizador con coordenadas de las 34 hojas del Excel original («costos postres calciulos totales 2.xlsx»), prevención de duplicados, importación controlada y respaldos SQLite/JSON.
+10. **Panel Principal / Dashboard (`/`):** Métricas semanales L-D reales, tendencias diarias, postres más vendidos y alertas de recetas pendientes de revisión.
+11. **Actualización de Precios desde Portales RD & Plan B (`/actualizacion-precios`):** Consulta SSRF-segura a fuentes RD (`La Sirena`, `NTD Ingredientes`, `Empaketería RD`, `Dumé Papelería`) + Carga Asistida Plan B (WhatsApp/CSV/facturas) con guardrails de empaque, ITBIS RD (`0%`/`16%`/`18%`), simulador de impacto *read-only* y aprobación atómica CAS sin alterar ventas pasadas ni precios vigentes manuales.
 
 ---
 
