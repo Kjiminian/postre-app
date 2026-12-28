@@ -199,13 +199,13 @@ export async function duplicateRecipe(recipeId: string, newName?: string) {
     overheadPercent: original.overheadPercent,
     targetMargin: original.targetMargin,
     currentPriceCents: original.currentPriceCents,
-    ingredients: original.ingredients.map((ing) => ({
+    ingredients: original.ingredients.map((ing: any) => ({
       ingredientId: ing.ingredientId,
       quantity: ing.quantity,
       unit: ing.unit,
       notes: ing.notes || undefined,
     })),
-    subRecipes: original.subRecipeUses.map((sub) => ({
+    subRecipes: original.subRecipeUses.map((sub: any) => ({
       childRecipeId: sub.childId,
       quantity: sub.quantity,
     })),
@@ -231,6 +231,10 @@ export async function recalculateActiveRecipes() {
   for (const recipe of recipes) {
     let rawIngredientsCost = 0;
     for (const item of recipe.ingredients) {
+      if (!item.ingredientId) {
+        rawIngredientsCost += item.costCents;
+        continue;
+      }
       const costCents = await calculateIngredientLineCost(item.ingredientId, item.quantity, item.unit);
       await prisma.recipeIngredient.update({
         where: { id: item.id },

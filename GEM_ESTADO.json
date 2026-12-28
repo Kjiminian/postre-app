@@ -1,9 +1,11 @@
 {
   "metodologia": "GEM PROYECTOS SOFTWARE V3.0",
+  "tier_default": "auto",
   "proyecto": "K_Sweet — Sistema Integral de Repostería RD",
-  "version": "1.0.0",
-  "fase_actual": "FASE_2_EJECUCION_Y_VERIFICACION",
-  "estado": "COMPLETO_PENDIENTE_AUDITORIA",
+  "version": "2.0.0",
+  "fase_actual": "OPERACION_CONTINUA_Y_MEJORAS",
+  "estado": "ACTIVO_Y_AUDITADO_THEMIS",
+  "ultima_verificacion": "2026-12-28",
   "arquitectura": {
     "framework": "Next.js 14 / TypeScript",
     "base_datos": "SQLite (ksweet.db) via Prisma",
@@ -12,31 +14,59 @@
     "zona_horaria": "America/Santo_Domingo"
   },
   "modulos": [
-    { "id": 1, "nombre": "Ventas & Cobranzas", "ruta": "/ventas", "estado": "IMPLEMENTADO" },
-    { "id": 2, "nombre": "Cuadre Semanal (L-D)", "ruta": "/cuadre", "estado": "IMPLEMENTADO" },
-    { "id": 3, "nombre": "Ingredientes & Insumos", "ruta": "/ingredientes", "estado": "IMPLEMENTADO" },
-    { "id": 4, "nombre": "Recetas & Subrecetas", "ruta": "/recetas", "estado": "IMPLEMENTADO" },
-    { "id": 5, "nombre": "Costos y Precios P = C / (1-M)", "ruta": "/costos-precios", "estado": "IMPLEMENTADO" },
-    { "id": 6, "nombre": "Gastos Operativos", "ruta": "/gastos", "estado": "IMPLEMENTADO" },
-    { "id": 7, "nombre": "Conversor de Unidades & Densidades", "ruta": "/conversiones", "estado": "IMPLEMENTADO" },
-    { "id": 8, "nombre": "Importación XLSX & Respaldos", "ruta": "/importar", "estado": "IMPLEMENTADO" },
-    { "id": 9, "nombre": "Panel Principal (Dashboard)", "ruta": "/", "estado": "IMPLEMENTADO" }
+    { "id": 1, "nombre": "Panel Principal (Dashboard)", "ruta": "/", "estado": "IMPLEMENTADO" },
+    { "id": 2, "nombre": "Ventas & Cobranzas", "ruta": "/ventas", "estado": "IMPLEMENTADO" },
+    { "id": 3, "nombre": "Cotizaciones con Logo, Estados y Conversión a Factura", "ruta": "/cotizaciones", "estado": "IMPLEMENTADO" },
+    { "id": 4, "nombre": "Cuadre Semanal (L-D & Arqueo Efectivo)", "ruta": "/cuadre", "estado": "IMPLEMENTADO" },
+    { "id": 5, "nombre": "Ingredientes & Insumos (con Referencia/Tamaño)", "ruta": "/ingredientes", "estado": "IMPLEMENTADO" },
+    { "id": 6, "nombre": "Mantenimiento de Suplidores", "ruta": "/suplidores", "estado": "IMPLEMENTADO" },
+    { "id": 7, "nombre": "Recetas Madre & Variedades/Subrecetas Derivadas", "ruta": "/recetas", "estado": "IMPLEMENTADO" },
+    { "id": 8, "nombre": "Costos y Precios P = C / (1-M) & Markup", "ruta": "/costos-precios", "estado": "IMPLEMENTADO" },
+    { "id": 9, "nombre": "Gastos y Compras (con Cargar Factura OCR y Visor)", "ruta": "/gastos", "estado": "IMPLEMENTADO" },
+    { "id": 10, "nombre": "Contabilidad: Gastos, Ganancias y Factibilidad", "ruta": "/contabilidad", "estado": "IMPLEMENTADO" },
+    { "id": 11, "nombre": "Conversor de Unidades & Densidades", "ruta": "/conversiones", "estado": "IMPLEMENTADO" },
+    { "id": 12, "nombre": "Carga Excel (Recetas y Postres) con Plantillas y Respaldo", "ruta": "/importar", "estado": "IMPLEMENTADO" },
+    { "id": 13, "nombre": "Centro de Mantenimientos", "ruta": "/mantenimientos", "estado": "IMPLEMENTADO" }
   ],
+  "conteos_sqlite_verificados": {
+    "suplidores": 12,
+    "ingredientes": 221,
+    "ingredientes_con_referencia": 89,
+    "recetas_total": 64,
+    "recetas_madre": 45,
+    "subrecetas": 19,
+    "variedades_presentaciones": 169,
+    "ventas": 14,
+    "ventas_por_tipo": { "SALE": 13 },
+    "cotizaciones": 1,
+    "gastos": 1,
+    "categorias_gasto": 10
+  },
   "trazabilidad_excel": {
     "archivo_original": "data/costos_postres_original.xlsx",
-    "inconsistencias_documentadas": [
-      "Fórmulas #REF! en hoja Cheesecake filas 47-51 y 62",
-      "Multiplicación errónea en Harina 5 lb (453g vs 2267.96g)",
-      "Unidades ambiguas 'framos', 'palitos', 'unidad segun excel'",
-      "Referencias a celdas vacías L66 y G62"
+    "hojas_principales": [
+      "Producto precios",
+      "Brownie",
+      "Cotizaciones"
     ],
-    "politica": "Preservado sin corrección silenciosa; importación en estado Borrador"
+    "politica": "Preservado sin corrección silenciosa; insumos de inventario estrictamente desde Producto precios (221)"
   },
   "pruebas_automatizadas": {
-    "suite": "scripts/run_domain_tests.mjs",
-    "total": 9,
-    "aprobadas": 9,
+    "suite": "scripts/run_domain_tests.mjs + Vitest (3 archivos)",
+    "total": 18,
+    "aprobadas": 18,
     "fallidas": 0,
-    "exit_code": 0
+    "vitest_unit": "30/30 PASS (excel-import 7, receipt-and-storage 8, ksweet_domain 15)",
+    "exit_code": 0,
+    "typecheck": "npx tsc --noEmit (exit 0)",
+    "live_api_crud": "PASS (Carga Excel Recetas/Postres + plantillas .xlsx + respaldo JSON + .zip/400 + #REF!/400 + SKIP vacío/400 + cascada PRE-002; Cargar Factura OCR; Cotizaciones -> FAC-XXXX)"
+  },
+  "auditoria_themis": {
+    "fiscal": "themis_fiscal_codigo",
+    "antislop": "themis_auditor_antislop",
+    "protocolo": "P-14 / P-33 (Tier 2, Ronda 2)",
+    "resultado": "APROBADA (fiscal: APROBADO CON OBSERVACIONES, antislop: APROBADO LIMPIO)",
+    "fast_scan_src_app_lib_altos": 0,
+    "fecha": "2026-12-28"
   }
 }

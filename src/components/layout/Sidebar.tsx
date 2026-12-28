@@ -12,18 +12,23 @@ import {
   Receipt,
   Scale,
   FileSpreadsheet,
-  Settings,
+  Building2,
+  FileText,
+  BarChart3,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 const navigation = [
   { name: "Panel Principal", href: "/", icon: LayoutDashboard },
   { name: "Ventas & Cobros", href: "/ventas", icon: ShoppingCart },
+  { name: "Cotizaciones", href: "/cotizaciones", icon: FileText },
   { name: "Cuadre Semanal", href: "/cuadre", icon: CalendarDays },
   { name: "Ingredientes & Insumos", href: "/ingredientes", icon: UtensilsCrossed },
+  { name: "Suplidores", href: "/suplidores", icon: Building2 },
   { name: "Recetas & Subrecetas", href: "/recetas", icon: ChefHat },
   { name: "Costos y Precios", href: "/costos-precios", icon: BadgeDollarSign },
-  { name: "Gastos Operativos", href: "/gastos", icon: Receipt },
+  { name: "Gastos y Compras", href: "/gastos", icon: Receipt },
+  { name: "Contabilidad & Ganancias", href: "/contabilidad", icon: BarChart3 },
   { name: "Conversor de Unidades", href: "/conversiones", icon: Scale },
   { name: "Importación XLSX", href: "/importar", icon: FileSpreadsheet },
 ];
@@ -32,7 +37,7 @@ export function Sidebar() {
   const pathname = usePathname();
 
   return (
-    <aside className="w-64 bg-cream-100 border-r border-cream-300 min-h-screen flex flex-col shadow-sidebar select-none">
+    <aside className="w-64 bg-cream-100 border-r border-cream-300 min-h-screen flex flex-col shadow-sidebar select-none print:hidden">
       {/* Brand Header */}
       <div className="p-6 border-b border-cream-300/80 bg-cream-50/50">
         <div className="flex items-center gap-3">
@@ -79,12 +84,11 @@ export function Sidebar() {
           <span className="font-semibold text-ink">RD$ (DOP)</span>
         </div>
         <div className="flex items-center justify-between">
-          <span>Zona Horaria:</span>
-          <span className="text-ink font-medium">America/Sto_Dgo</span>
+          <span>País:</span>
+          <span className="text-ink font-medium">República Dominicana</span>
         </div>
         <div className="flex items-center justify-between pt-1 text-[10px] text-plum-600 font-semibold">
-          <span>K_Sweet ERP v1.0</span>
-          <span>GEM V3</span>
+          <span>K_Sweet Repostería</span>
         </div>
       </div>
     </aside>

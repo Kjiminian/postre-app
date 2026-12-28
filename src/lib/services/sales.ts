@@ -27,6 +27,7 @@ export async function createSale(input: SaleCreateInput) {
 
     return {
       recipeId: item.recipeId || null,
+      presentationId: (item as any).presentationId || null,
       productName: item.productName,
       quantity: item.quantity,
       unitPriceCents: item.unitPriceCents,

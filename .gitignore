@@ -2,3 +2,6 @@ node_modules/
 .next/
 *.db-journal
 .env*.local
+data/receipts/
+src/generated/
+tsconfig.tsbuildinfo

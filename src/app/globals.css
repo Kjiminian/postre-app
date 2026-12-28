@@ -31,3 +31,9 @@ body {
 ::-webkit-scrollbar-thumb:hover {
   background: #9C4266;
 }
+
+@media print {
+  body {
+    background: #ffffff !important;
+  }
+}

@@ -2,199 +2,404 @@ import Link from "next/link";
 import {
   TrendingUp,
   DollarSign,
-  AlertTriangle,
   Receipt,
-  ShoppingCart,
   ChefHat,
   ArrowRight,
-  Clock,
-  Sparkles,
   CalendarCheck2,
+  Sparkles,
+  Clock,
+  AlertTriangle,
+  Wallet,
+  Gift,
+  ShoppingBag,
 } from "lucide-react";
 import { Header } from "@/components/layout/Header";
-import { formatDOP } from "@/lib/utils";
+import { prisma } from "@/lib/prisma";
+import { formatDOP, formatMonthKey } from "@/lib/utils";
 
-export default function DashboardPage() {
-  // Métricas del hito presente para K_Sweet (datos demostrativos basados en el modelo de dominio)
-  const weeklyMetrics = {
-    invoicedCents: 4850000, // RD$ 48,500.00
-    collectedCents: 4200000, // RD$ 42,000.00
-    pendingCents: 650000, // RD$ 6,500.00
-    costOfGoodsCents: 1940000, // RD$ 19,400.00
-    expensesCents: 780000, // RD$ 7,800.00
-    netResultCents: 2130000, // RD$ 21,300.00
-  };
+export const dynamic = "force-dynamic";
 
-  const pendingReviewAlerts = [
-    {
-      id: "REC-01",
-      title: "Cheesecake de Fresa",
-      reason: "Fórmula #REF! detectada en filas 47-51 del archivo de origen",
-      severity: "alta",
-    },
-    {
-      id: "ING-02",
-      title: "Harina de Trigo (Paquete 5 Libras)",
-      reason: "Factor de empaque multiplicado erróneamente en el Excel original (453g vs 2,267.96g)",
-      severity: "alta",
-    },
-    {
-      id: "REC-03",
-      title: "Galletas de Chispas",
-      reason: "Unidad ambigua 'unidad según Excel' requiere validación de porciones",
-      severity: "media",
-    },
-  ];
+export default async function DashboardPage() {
+  let dashboardError: string | null = null;
+  let sales: {
+    id: string;
+    saleDate: Date;
+    saleType: string;
+    totalCents: number;
+    collectedCents: number;
+    balanceCents: number;
+    totalCostCents: number;
+    items: {
+      productName: string;
+      quantity: number;
+      totalCents: number;
+      totalCostCents: number;
+    }[];
+  }[] = [];
+  let operationalExpCents = 0;
+  let flaggedIngredientsCount = 0;
+  let flaggedRecipesCount = 0;
+  let flaggedSalesCount = 0;
+  let ingredientsCount = 0;
+  let recipesCount = 0;
+  let presentationsCount = 0;
 
-  const topProducts = [
-    { name: "Cheesecake Clásico 8\"", sold: 18, totalCents: 2520000, margin: "52%" },
-    { name: "Bizcocho Dominicano Suspiro 1 lb", sold: 12, totalCents: 1560000, margin: "48%" },
-    { name: "Caja Brownies Artesanales (6 uds)", sold: 25, totalCents: 1125000, margin: "58%" },
-    { name: "Tres Leches Tradicional", sold: 14, totalCents: 840000, margin: "45%" },
-  ];
+  try {
+    const [
+      loadedSales,
+      operationalAgg,
+      ingFlagged,
+      recFlagged,
+      saleFlagged,
+      ingCount,
+      recCount,
+      presCount,
+    ] = await Promise.all([
+      prisma.sale.findMany({
+        where: { status: "ACTIVE" },
+        select: {
+          id: true,
+          saleDate: true,
+          saleType: true,
+          totalCents: true,
+          collectedCents: true,
+          balanceCents: true,
+          totalCostCents: true,
+          items: {
+            select: {
+              productName: true,
+              quantity: true,
+              totalCents: true,
+              totalCostCents: true,
+            },
+          },
+        },
+      }),
+      prisma.operationalExpense.aggregate({
+        // RF-020: excluye compras de ingredientes/empaques ya reflejadas en COGS
+        where: {
+          isIngredientPurchase: false,
+          expenseType: { notIn: ["INGREDIENT", "PACKAGING"] },
+        },
+        _sum: { amountCents: true },
+      }),
+      prisma.ingredient.count({ where: { isActive: true, reviewFlag: true } }),
+      prisma.recipe.count({ where: { status: { not: "ARCHIVED" }, reviewFlag: true } }),
+      prisma.sale.count({ where: { status: "ACTIVE", reviewFlag: true } }),
+      prisma.ingredient.count({ where: { isActive: true } }),
+      prisma.recipe.count({ where: { status: { not: "ARCHIVED" }, recipeType: "MOTHER" } }),
+      prisma.recipePresentation.count({ where: { isActive: true } }),
+    ]);
 
-  const salesByDay = [
-    { day: "Lunes", amountCents: 520000, count: 4 },
-    { day: "Martes", amountCents: 680000, count: 5 },
-    { day: "Miércoles", amountCents: 450000, count: 3 },
-    { day: "Jueves", amountCents: 790000, count: 6 },
-    { day: "Viernes", amountCents: 1120000, count: 9 },
-    { day: "Sábado", amountCents: 890000, count: 8 },
-    { day: "Domingo", amountCents: 400000, count: 3 },
-  ];
+    sales = loadedSales;
+    operationalExpCents = operationalAgg._sum.amountCents ?? 0;
+    flaggedIngredientsCount = ingFlagged;
+    flaggedRecipesCount = recFlagged;
+    flaggedSalesCount = saleFlagged;
+    ingredientsCount = ingCount;
+    recipesCount = recCount;
+    presentationsCount = presCount;
+  } catch (err: unknown) {
+    dashboardError =
+      err instanceof Error ? err.message : "No se pudo consultar el resumen financiero";
+  }
+
+  if (dashboardError) {
+    return (
+      <div className="min-h-screen bg-cream-100 pb-16">
+        <Header
+          title="Dashboard Financiero y Operativo"
+          subtitle="Resumen histórico real de K_Sweet (ventas, cobros, costos y alertas)"
+        />
+        <div className="p-8 max-w-4xl mx-auto">
+          <div className="p-8 rounded-2xl bg-rose-50 border border-rose-200 text-center space-y-2">
+            <AlertTriangle className="w-8 h-8 text-rose-600 mx-auto" />
+            <h2 className="font-bold text-rose-900 text-base">
+              No se pudo cargar el tablero financiero
+            </h2>
+            <p className="text-xs text-rose-700">{dashboardError}</p>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  let totalInvoicedCents = 0;
+  let totalCollectedCents = 0;
+  let totalPendingCents = 0;
+  let totalCostOfGoodsCents = 0;
+  let comercialSalesCount = 0;
+  let nonSaleCount = 0;
+
+  const monthlyMap = new Map<
+    string,
+    { monthKey: string; amountCents: number; collectedCents: number; count: number }
+  >();
+  const productMap = new Map<
+    string,
+    { name: string; sold: number; totalCents: number; costCents: number }
+  >();
+
+  for (const sale of sales) {
+    totalCostOfGoodsCents += sale.totalCostCents;
+
+    if (sale.saleType === "SALE") {
+      comercialSalesCount += 1;
+      totalInvoicedCents += sale.totalCents;
+      totalCollectedCents += sale.collectedCents;
+      totalPendingCents += Math.max(0, sale.balanceCents);
+
+      const d = new Date(sale.saleDate);
+      const monthKey = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+      const existingMonth = monthlyMap.get(monthKey) ?? {
+        monthKey,
+        amountCents: 0,
+        collectedCents: 0,
+        count: 0,
+      };
+      existingMonth.amountCents += sale.totalCents;
+      existingMonth.collectedCents += sale.collectedCents;
+      existingMonth.count += 1;
+      monthlyMap.set(monthKey, existingMonth);
+
+      for (const item of sale.items) {
+        const displayName = item.productName;
+        const existingProd = productMap.get(displayName) ?? {
+          name: displayName,
+          sold: 0,
+          totalCents: 0,
+          costCents: 0,
+        };
+        existingProd.sold += item.quantity;
+        existingProd.totalCents += item.totalCents;
+        existingProd.costCents += item.totalCostCents;
+        productMap.set(displayName, existingProd);
+      }
+    } else {
+      nonSaleCount += 1;
+    }
+  }
+
+  const netResultCents = totalInvoicedCents - totalCostOfGoodsCents - operationalExpCents;
+  const netMarginPct =
+    totalInvoicedCents > 0 ? ((netResultCents / totalInvoicedCents) * 100).toFixed(1) : "0.0";
+  const collectionPct =
+    totalInvoicedCents > 0 ? Math.round((totalCollectedCents / totalInvoicedCents) * 100) : 0;
+
+  const recentMonths = Array.from(monthlyMap.values())
+    .sort((a, b) => a.monthKey.localeCompare(b.monthKey))
+    .slice(-8);
+  const maxMonthCents = recentMonths.reduce(
+    (max, item) => (item.amountCents > max ? item.amountCents : max),
+    1
+  );
+
+  const topProducts = Array.from(productMap.values())
+    .sort((a, b) => b.totalCents - a.totalCents)
+    .slice(0, 6);
+
+  const totalFlags = flaggedIngredientsCount + flaggedRecipesCount + flaggedSalesCount;
 
   return (
     <div className="min-h-screen bg-cream-100 pb-16">
       <Header
-        title="Panel General — K_Sweet"
-        subtitle="Semana activa (Lunes a Domingo) • República Dominicana (RD$)"
+        title="Dashboard Financiero y Operativo"
+        subtitle="Resumen histórico real de K_Sweet (ventas, cobros, costos y alertas)"
       />
 
-      <div className="p-8 max-w-7xl mx-auto space-y-8">
-        {/* Banner de Bienvenida y Alertas Críticas */}
-        {pendingReviewAlerts.length > 0 && (
-          <div className="p-4 rounded-xl border border-amber-300 bg-amber-50/80 shadow-sm flex items-start gap-3">
-            <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
-            <div className="flex-1 text-sm">
-              <span className="font-semibold text-amber-900">
-                Atención ({pendingReviewAlerts.length} recetas/ingredientes requieren revisión):
-              </span>{" "}
-              <span className="text-amber-800">
-                Se detectaron inconsistencias en las fórmulas del Excel de origen. Están marcadas como borradores y no como costos definitivos.
-              </span>
-              <div className="mt-2 flex gap-2">
-                <Link
-                  href="/recetas"
-                  className="inline-flex items-center gap-1 text-xs font-semibold text-plum-600 hover:text-plum-700 underline"
-                >
-                  Revisar recetas pendientes <ArrowRight className="w-3 h-3" />
-                </Link>
+      <div className="p-8 max-w-7xl mx-auto space-y-6">
+        {/* Resumen de Catálogo y Alertas de Revisión */}
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 tabular-nums">
+          <div className="lg:col-span-2 p-4 rounded-xl bg-white border border-cream-300 shadow-card flex flex-wrap items-center justify-between gap-4">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-xl bg-plum-100 text-plum-600 flex items-center justify-center">
+                <ShoppingBag className="w-5 h-5" />
+              </div>
+              <div>
+                <p className="text-sm font-bold text-ink">Catálogo Operativo Cargado</p>
+                <p className="text-xs text-ink-muted">
+                  {ingredientsCount} insumos ({'"Producto precios"'}) • {recipesCount} recetas madre •{" "}
+                  {presentationsCount} presentaciones activas
+                </p>
               </div>
             </div>
-          </div>
-        )}
-
-        {/* Tarjetas de Métricas Principales (Semana L-D) */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
-          {/* Facturado */}
-          <div className="p-5 rounded-xl bg-white border border-cream-300 shadow-card">
-            <div className="flex items-center justify-between text-ink-muted text-xs font-medium uppercase tracking-wider mb-2">
-              <span>Facturado Semanal</span>
-              <ShoppingCart className="w-4 h-4 text-plum-500" />
-            </div>
-            <p className="text-2xl font-bold font-serif text-ink">
-              {formatDOP(weeklyMetrics.invoicedCents)}
-            </p>
-            <div className="mt-2 flex items-center justify-between text-xs text-ink-muted">
-              <span>Cobrado: {formatDOP(weeklyMetrics.collectedCents)}</span>
-              <span className="text-amber-600 font-medium">
-                Pend: {formatDOP(weeklyMetrics.pendingCents)}
+            <div className="flex items-center gap-2 text-xs">
+              <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-cream-100 border border-cream-300 text-ink font-medium">
+                <Gift className="w-3.5 h-3.5 text-plum-500" />
+                {nonSaleCount} regalos / consumo interno (costo incluido)
               </span>
             </div>
           </div>
 
-          {/* Costo de lo Vendido (COGS) */}
-          <div className="p-5 rounded-xl bg-white border border-cream-300 shadow-card">
-            <div className="flex items-center justify-between text-ink-muted text-xs font-medium uppercase tracking-wider mb-2">
-              <span>Costo de lo Vendido</span>
-              <Receipt className="w-4 h-4 text-plum-500" />
-            </div>
-            <p className="text-2xl font-bold font-serif text-ink">
-              {formatDOP(weeklyMetrics.costOfGoodsCents)}
-            </p>
-            <p className="mt-2 text-xs text-ink-muted">
-              Costos históricos congelados por cada venta
-            </p>
-          </div>
-
-          {/* Gastos Operativos */}
-          <div className="p-5 rounded-xl bg-white border border-cream-300 shadow-card">
-            <div className="flex items-center justify-between text-ink-muted text-xs font-medium uppercase tracking-wider mb-2">
-              <span>Gastos Operativos</span>
-              <DollarSign className="w-4 h-4 text-plum-500" />
-            </div>
-            <p className="text-2xl font-bold font-serif text-ink">
-              {formatDOP(weeklyMetrics.expensesCents)}
-            </p>
-            <p className="mt-2 text-xs text-ink-muted">
-              Excluye compras de insumos para no duplicar
-            </p>
-          </div>
-
-          {/* Resultado Estimado (Utilidad Neta) */}
-          <div className="p-5 rounded-xl bg-white border border-sage-500/30 shadow-card bg-gradient-to-br from-white to-sage-500/5">
-            <div className="flex items-center justify-between text-sage-600 text-xs font-semibold uppercase tracking-wider mb-2">
-              <span>Resultado Estimado</span>
-              <TrendingUp className="w-4 h-4 text-sage-500" />
-            </div>
-            <p className="text-2xl font-bold font-serif text-sage-600">
-              {formatDOP(weeklyMetrics.netResultCents)}
-            </p>
-            <div className="mt-2 flex items-center justify-between text-xs text-sage-600 font-medium">
-              <span>Margen Neto: 43.9%</span>
-              <span className="text-ink-muted">Lunes a Domingo</span>
+          <div
+            className={`p-4 rounded-xl border shadow-card flex items-center justify-between gap-3 ${
+              totalFlags > 0
+                ? "bg-amber-50 border-amber-200 text-amber-900"
+                : "bg-white border-cream-300 text-ink"
+            }`}
+          >
+            <div className="flex items-center gap-3">
+              <AlertTriangle
+                className={`w-5 h-5 shrink-0 ${
+                  totalFlags > 0 ? "text-amber-600" : "text-sage-600"
+                }`}
+              />
+              <div>
+                <p className="text-xs font-bold uppercase tracking-wider">
+                  Bandeja de Revisión ({totalFlags})
+                </p>
+                <p className="text-xs mt-0.5">
+                  <Link
+                    href={flaggedIngredientsCount > 0 ? "/ingredientes?revision=1" : "/ingredientes"}
+                    className="underline hover:text-plum-700"
+                  >
+                    {flaggedIngredientsCount} ingred.
+                  </Link>{" "}
+                  •{" "}
+                  <Link
+                    href={flaggedRecipesCount > 0 ? "/recetas?revision=1" : "/recetas"}
+                    className="underline hover:text-plum-700"
+                  >
+                    {flaggedRecipesCount} recetas
+                  </Link>{" "}
+                  •{" "}
+                  <Link href="/ventas" className="underline hover:text-plum-700">
+                    {flaggedSalesCount} ventas
+                  </Link>
+                </p>
+              </div>
             </div>
           </div>
         </div>
 
-        {/* Sección: Ventas por Día & Productos Principales */}
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-          {/* Ventas por Día de la Semana */}
+        {/* 5 KPIs Principales Reales */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4 tabular-nums">
+          <div className="p-5 rounded-xl bg-white border border-cream-300 shadow-card">
+            <div className="flex items-center justify-between text-ink-muted text-xs font-medium uppercase tracking-wider mb-2">
+              <span>Facturado Histórico</span>
+              <ShoppingBag className="w-4 h-4 text-plum-500" />
+            </div>
+            <p className="text-2xl font-bold font-serif text-ink">
+              {formatDOP(totalInvoicedCents)}
+            </p>
+            <p className="mt-2 text-xs text-ink-muted">
+              {comercialSalesCount} ventas comerciales activas
+            </p>
+          </div>
+
+          <div className="p-5 rounded-xl bg-white border border-cream-300 shadow-card">
+            <div className="flex items-center justify-between text-ink-muted text-xs font-medium uppercase tracking-wider mb-2">
+              <span>Cobrado Real</span>
+              <Wallet className="w-4 h-4 text-sage-600" />
+            </div>
+            <p className="text-2xl font-bold font-serif text-sage-600">
+              {formatDOP(totalCollectedCents)}
+            </p>
+            <p className="mt-2 text-xs text-ink-muted">
+              Efectividad de cobro: {collectionPct}%
+            </p>
+          </div>
+
+          <div className="p-5 rounded-xl bg-white border border-cream-300 shadow-card">
+            <div className="flex items-center justify-between text-ink-muted text-xs font-medium uppercase tracking-wider mb-2">
+              <span>Por Cobrar</span>
+              <Receipt className="w-4 h-4 text-amber-600" />
+            </div>
+            <p className="text-2xl font-bold font-serif text-amber-700">
+              {formatDOP(totalPendingCents)}
+            </p>
+            <p className="mt-2 text-xs text-ink-muted">
+              Saldo pendiente en cuentas por cobrar
+            </p>
+          </div>
+
+          <div className="p-5 rounded-xl bg-white border border-cream-300 shadow-card">
+            <div className="flex items-center justify-between text-ink-muted text-xs font-medium uppercase tracking-wider mb-2">
+              <span>Costo Recetas + Gastos</span>
+              <DollarSign className="w-4 h-4 text-plum-500" />
+            </div>
+            <p className="text-2xl font-bold font-serif text-ink">
+              {formatDOP(totalCostOfGoodsCents + operationalExpCents)}
+            </p>
+            <p className="mt-2 text-xs text-ink-muted">
+              Insumos: {formatDOP(totalCostOfGoodsCents)}
+            </p>
+          </div>
+
+          <div className="p-5 rounded-xl bg-white border border-sage-500/30 shadow-card bg-gradient-to-br from-white to-sage-500/5">
+            <div className="flex items-center justify-between text-sage-600 text-xs font-semibold uppercase tracking-wider mb-2">
+              <span>Utilidad Estimada</span>
+              <TrendingUp className="w-4 h-4 text-sage-500" />
+            </div>
+            <p
+              className={`text-2xl font-bold font-serif ${
+                netResultCents >= 0 ? "text-sage-600" : "text-red-600"
+              }`}
+            >
+              {formatDOP(netResultCents)}
+            </p>
+            <p className="mt-2 text-xs text-sage-600 font-medium">
+              Margen Neto: {netMarginPct}%
+            </p>
+          </div>
+        </div>
+
+        {/* Sección: Ventas Mensuales & Productos Más Vendidos */}
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 tabular-nums">
           <div className="lg:col-span-2 p-6 rounded-xl bg-white border border-cream-300 shadow-card">
             <div className="flex items-center justify-between mb-4">
               <div>
-                <h3 className="font-serif font-bold text-ink">Ventas por Día (Semana Actual)</h3>
-                <p className="text-xs text-ink-muted">Distribución de ingresos y órdenes de Lunes a Domingo</p>
+                <h3 className="font-serif font-bold text-ink">
+                  Evolución Mensual de Ventas (Últimos {recentMonths.length} Meses Activos)
+                </h3>
+                <p className="text-xs text-ink-muted">
+                  Basado únicamente en ventas comerciales registradas
+                </p>
               </div>
               <span className="text-xs px-2.5 py-1 rounded-full bg-cream-200 text-ink-light font-medium">
-                {salesByDay.reduce((acc, d) => acc + d.count, 0)} órdenes
+                {recentMonths.reduce((acc, m) => acc + m.count, 0)} pedidos
               </span>
             </div>
 
-            <div className="space-y-3 pt-2">
-              {salesByDay.map((item) => {
-                const maxAmount = 1200000;
-                const percentage = Math.min(100, Math.round((item.amountCents / maxAmount) * 100));
-                return (
-                  <div key={item.day} className="flex items-center gap-4 text-xs">
-                    <span className="w-20 font-medium text-ink shrink-0">{item.day}</span>
-                    <div className="flex-1 bg-cream-200/80 rounded-full h-3 overflow-hidden">
-                      <div
-                        className="bg-plum-500 h-full rounded-full transition-all duration-500"
-                        style={{ width: `${percentage}%` }}
-                      ></div>
+            {recentMonths.length === 0 ? (
+              <div className="py-12 text-center text-sm text-ink-muted space-y-2">
+                <p>Aún no hay ventas registradas en el sistema.</p>
+                <Link
+                  href="/ventas"
+                  className="inline-flex items-center gap-1 text-xs font-semibold text-plum-600 underline"
+                >
+                  Registrar primera venta
+                </Link>
+              </div>
+            ) : (
+              <div className="space-y-3 pt-2">
+                {recentMonths.map((item) => {
+                  const percentage = Math.max(
+                    4,
+                    Math.min(100, Math.round((item.amountCents / maxMonthCents) * 100))
+                  );
+                  return (
+                    <div key={item.monthKey} className="flex items-center gap-4 text-xs">
+                      <span className="w-20 font-medium text-ink shrink-0">
+                        {formatMonthKey(item.monthKey)}
+                      </span>
+                      <div className="flex-1 bg-cream-200/80 rounded-full h-3 overflow-hidden">
+                        <div
+                          className="bg-plum-500 h-full rounded-full transition-all duration-500"
+                          style={{ width: `${percentage}%` }}
+                        ></div>
+                      </div>
+                      <span className="w-28 text-right font-semibold text-ink">
+                        {formatDOP(item.amountCents)}
+                      </span>
+                      <span className="w-16 text-right text-ink-muted">({item.count} ped.)</span>
                     </div>
-                    <span className="w-28 text-right font-semibold text-ink">
-                      {formatDOP(item.amountCents)}
-                    </span>
-                    <span className="w-16 text-right text-ink-muted">({item.count} ped.)</span>
-                  </div>
-                );
-              })}
-            </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
 
-          {/* Productos Principales */}
           <div className="p-6 rounded-xl bg-white border border-cream-300 shadow-card flex flex-col justify-between">
             <div>
               <div className="flex items-center justify-between mb-4">
@@ -202,17 +407,38 @@ export default function DashboardPage() {
                 <ChefHat className="w-4 h-4 text-plum-500" />
               </div>
 
-              <div className="space-y-3.5">
-                {topProducts.map((p, i) => (
-                  <div key={p.name} className="flex items-center justify-between text-xs pb-3 border-b border-cream-200 last:border-0 last:pb-0">
-                    <div>
-                      <p className="font-semibold text-ink">{p.name}</p>
-                      <p className="text-[11px] text-ink-muted">{p.sold} vendidos • Margen: {p.margin}</p>
-                    </div>
-                    <span className="font-bold text-plum-600">{formatDOP(p.totalCents)}</span>
-                  </div>
-                ))}
-              </div>
+              {topProducts.length === 0 ? (
+                <div className="py-10 text-center text-xs text-ink-muted">
+                  Sin productos vendidos todavía.
+                </div>
+              ) : (
+                <div className="space-y-3.5">
+                  {topProducts.map((p) => {
+                    const marginPct =
+                      p.totalCents > 0
+                        ? `${Math.round(((p.totalCents - p.costCents) / p.totalCents) * 100)}%`
+                        : "N/A";
+                    return (
+                      <div
+                        key={p.name}
+                        className="flex items-center justify-between gap-2 text-xs pb-3 border-b border-cream-200 last:border-0 last:pb-0"
+                      >
+                        <div className="min-w-0">
+                          <p className="font-semibold text-ink truncate" title={p.name}>
+                            {p.name}
+                          </p>
+                          <p className="text-[11px] text-ink-muted">
+                            {p.sold} vendidos • Margen est.: {marginPct}
+                          </p>
+                        </div>
+                        <span className="font-bold text-plum-600 shrink-0">
+                          {formatDOP(p.totalCents)}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
             </div>
 
             <Link
@@ -225,31 +451,47 @@ export default function DashboardPage() {
           </div>
         </div>
 
-        {/* Acceso Rápido a Módulos Críticos */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+        {/* Acceso Rápido con Jerarquía Visual */}
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-5">
           <Link
             href="/cuadre"
-            className="p-5 rounded-xl bg-white border border-cream-300 hover:border-plum-400 shadow-card transition-all group"
+            className="lg:col-span-2 p-6 rounded-xl bg-plum-600 text-white hover:bg-plum-700 shadow-card transition-all flex items-center justify-between gap-4 group"
           >
-            <div className="w-10 h-10 rounded-lg bg-plum-100 text-plum-600 flex items-center justify-center mb-3 group-hover:bg-plum-500 group-hover:text-white transition-colors">
-              <CalendarCheck2 className="w-5 h-5" />
+            <div className="space-y-1.5">
+              <div className="inline-flex items-center gap-1.5 text-[11px] uppercase tracking-wider font-semibold text-plum-100">
+                <CalendarCheck2 className="w-4 h-4" /> Acción Principal de Cierre
+              </div>
+              <h4 className="font-serif font-bold text-lg">Cuadre Semanal (L-D)</h4>
+              <p className="text-xs text-plum-100 max-w-md">
+                Arqueo de efectivo contado vs esperado, control de cobranzas, separación de costos y cierre dominical.
+              </p>
             </div>
-            <h4 className="font-bold text-ink text-sm">Cuadre Semanal (L-D)</h4>
-            <p className="text-xs text-ink-muted mt-1">
-              Arqueo de efectivo contado vs esperado, control de cobranzas y cierre dominical.
-            </p>
+            <ArrowRight className="w-5 h-5 shrink-0 text-white/80 group-hover:translate-x-1 transition-transform" />
           </Link>
 
           <Link
             href="/costos-precios"
             className="p-5 rounded-xl bg-white border border-cream-300 hover:border-plum-400 shadow-card transition-all group"
           >
-            <div className="w-10 h-10 rounded-lg bg-plum-100 text-plum-600 flex items-center justify-center mb-3 group-hover:bg-plum-500 group-hover:text-white transition-colors">
-              <Sparkles className="w-5 h-5" />
+            <div className="flex items-center gap-2 text-plum-600 mb-2">
+              <Sparkles className="w-4 h-4" />
+              <h4 className="font-bold text-ink text-sm">Simulador P = C / (1 - M)</h4>
             </div>
-            <h4 className="font-bold text-ink text-sm">Costos y Precios P = C / (1 - M)</h4>
-            <p className="text-xs text-ink-muted mt-1">
-              Diferenciación matemática entre margen sobre venta y recargo sobre costo.
+            <p className="text-xs text-ink-muted">
+              Margen sobre venta vs recargo sobre costo.
+            </p>
+          </Link>
+
+          <Link
+            href="/contabilidad"
+            className="p-5 rounded-xl bg-white border border-cream-300 hover:border-plum-400 shadow-card transition-all group"
+          >
+            <div className="flex items-center gap-2 text-plum-600 mb-2">
+              <TrendingUp className="w-4 h-4" />
+              <h4 className="font-bold text-ink text-sm">Contabilidad y Factibilidad</h4>
+            </div>
+            <p className="text-xs text-ink-muted">
+              Compara ingresos, compras de utensilios e insumos y rentabilidad real.
             </p>
           </Link>
 
@@ -257,12 +499,12 @@ export default function DashboardPage() {
             href="/conversiones"
             className="p-5 rounded-xl bg-white border border-cream-300 hover:border-plum-400 shadow-card transition-all group"
           >
-            <div className="w-10 h-10 rounded-lg bg-plum-100 text-plum-600 flex items-center justify-center mb-3 group-hover:bg-plum-500 group-hover:text-white transition-colors">
-              <Clock className="w-5 h-5" />
+            <div className="flex items-center gap-2 text-plum-600 mb-2">
+              <Clock className="w-4 h-4" />
+              <h4 className="font-bold text-ink text-sm">Conversiones de Medidas</h4>
             </div>
-            <h4 className="font-bold text-ink text-sm">Calculadora de Conversiones</h4>
-            <p className="text-xs text-ink-muted mt-1">
-              Conversiones exactas (1 lb = 453.59g) con densidad y tabla de equivalencias Excel.
+            <p className="text-xs text-ink-muted">
+              Equivalencias exactas (1 lb = 453.59 g) y densidades.
             </p>
           </Link>
         </div>

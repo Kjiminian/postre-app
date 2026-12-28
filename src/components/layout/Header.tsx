@@ -1,6 +1,5 @@
 "use client";
 
-import { Bell, Sparkles } from "lucide-react";
 import { formatDateRD } from "@/lib/utils";
 
 interface HeaderProps {
@@ -12,7 +11,7 @@ export function Header({ title = "Panel de Control", subtitle }: HeaderProps) {
   const todayStr = formatDateRD(new Date());
 
   return (
-    <header className="h-16 border-b border-cream-300 bg-cream-50/70 backdrop-blur-sm px-8 flex items-center justify-between sticky top-0 z-10">
+    <header className="h-16 border-b border-cream-300 bg-cream-50/70 backdrop-blur-sm px-8 flex items-center justify-between sticky top-0 z-10 print:hidden">
       <div>
         <h2 className="text-xl font-serif font-bold text-ink">{title}</h2>
         {subtitle && <p className="text-xs text-ink-muted">{subtitle}</p>}
