@@ -5,7 +5,7 @@
   "version": "2.0.0",
   "fase_actual": "OPERACION_CONTINUA_Y_MEJORAS",
   "estado": "ACTIVO_Y_AUDITADO_THEMIS",
-  "ultima_verificacion": "2026-12-28",
+  "ultima_verificacion": "2026-12-29",
   "arquitectura": {
     "framework": "Next.js 14 / TypeScript",
     "base_datos": "SQLite (ksweet.db) via Prisma",
@@ -15,8 +15,8 @@
   },
   "modulos": [
     { "id": 1, "nombre": "Panel Principal (Dashboard)", "ruta": "/", "estado": "IMPLEMENTADO" },
-    { "id": 2, "nombre": "Ventas & Cobranzas", "ruta": "/ventas", "estado": "IMPLEMENTADO" },
-    { "id": 3, "nombre": "Cotizaciones con Logo, Estados y Conversión a Factura", "ruta": "/cotizaciones", "estado": "IMPLEMENTADO" },
+    { "id": 2, "nombre": "Ventas & Cobranzas (con Exportar TXT resumido por cliente)", "ruta": "/ventas", "estado": "IMPLEMENTADO" },
+    { "id": 3, "nombre": "Cotizaciones con Logo, Edición Pre-Factura y Estados de Factura (solo Anular/Devolver)", "ruta": "/cotizaciones", "estado": "IMPLEMENTADO" },
     { "id": 4, "nombre": "Cuadre Semanal (L-D & Arqueo Efectivo)", "ruta": "/cuadre", "estado": "IMPLEMENTADO" },
     { "id": 5, "nombre": "Ingredientes & Insumos (con Referencia/Tamaño)", "ruta": "/ingredientes", "estado": "IMPLEMENTADO" },
     { "id": 6, "nombre": "Mantenimiento de Suplidores", "ruta": "/suplidores", "estado": "IMPLEMENTADO" },
@@ -52,21 +52,21 @@
     "politica": "Preservado sin corrección silenciosa; insumos de inventario estrictamente desde Producto precios (221)"
   },
   "pruebas_automatizadas": {
-    "suite": "scripts/run_domain_tests.mjs + Vitest (3 archivos)",
+    "suite": "scripts/run_domain_tests.mjs + Vitest (5 archivos)",
     "total": 18,
     "aprobadas": 18,
     "fallidas": 0,
-    "vitest_unit": "30/30 PASS (excel-import 7, receipt-and-storage 8, ksweet_domain 15)",
+    "vitest_unit": "37/37 PASS (quotes-invoice-lifecycle 3, sales-txt-export 4, excel-import 7, receipt-and-storage 8, ksweet_domain 15)",
     "exit_code": 0,
     "typecheck": "npx tsc --noEmit (exit 0)",
-    "live_api_crud": "PASS (Carga Excel Recetas/Postres + plantillas .xlsx + respaldo JSON + .zip/400 + #REF!/400 + SKIP vacío/400 + cascada PRE-002; Cargar Factura OCR; Cotizaciones -> FAC-XXXX)"
+    "live_api_crud": "PASS (Facturas no eliminables 409 con/sin ?mode=; PATCH VOIDED/RETURNED/GENERATED + sync /api/ventas; Exportar TXT /ventas; Carga Excel; Factura OCR)"
   },
   "auditoria_themis": {
     "fiscal": "themis_fiscal_codigo",
     "antislop": "themis_auditor_antislop",
-    "protocolo": "P-14 / P-33 (Tier 2, Ronda 2)",
-    "resultado": "APROBADA (fiscal: APROBADO CON OBSERVACIONES, antislop: APROBADO LIMPIO)",
+    "protocolo": "P-14 / P-33 (Solo anulación de facturas: Tier 1 delta; ciclo facturas: Tier 2; Exportar TXT: Tier 1)",
+    "resultado": "APROBADA (0 CRITICO/ALTO en fast scan y auditorías)",
     "fast_scan_src_app_lib_altos": 0,
-    "fecha": "2026-12-28"
+    "fecha": "2026-12-29"
   }
 }

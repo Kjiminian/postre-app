@@ -1,4 +1,5 @@
 export type QuoteStatus = "DRAFT" | "SENT" | "APPROVED" | "REJECTED" | "CANCELLED";
+export type InvoiceStatus = "GENERATED" | "VOIDED" | "RETURNED";
 
 export interface QuoteItemRecord {
   id: string;
@@ -40,6 +41,8 @@ export interface QuoteRecord {
   deliveredBy?: string | null;
   invoiceNumber?: string | null;
   invoicedAt?: string | null;
+  invoiceStatus?: InvoiceStatus | null;
+  invoiceStatusUpdatedAt?: string | null;
   convertedSaleId?: string | null;
   convertedSale?: ConvertedSaleSummary | null;
   items: QuoteItemRecord[];
@@ -68,6 +71,42 @@ export const STATUS_META: Record<QuoteStatus, { label: string; className: string
   },
 };
 
+export const INVOICE_STATUS_META: Record<
+  InvoiceStatus,
+  { label: string; shortLabel: string; className: string; badgeClassName: string }
+> = {
+  GENERATED: {
+    label: "Generada",
+    shortLabel: "Generada",
+    className: "bg-emerald-50 text-emerald-800 border border-emerald-200",
+    badgeClassName: "bg-emerald-50 text-emerald-700 border border-emerald-200",
+  },
+  VOIDED: {
+    label: "Anulada",
+    shortLabel: "Anulada",
+    className: "bg-rose-50 text-rose-800 border border-rose-200",
+    badgeClassName: "bg-rose-50 text-rose-700 border border-rose-200",
+  },
+  RETURNED: {
+    label: "Devuelta",
+    shortLabel: "Devuelta",
+    className: "bg-amber-50 text-amber-800 border border-amber-200",
+    badgeClassName: "bg-amber-50 text-amber-800 border border-amber-200",
+  },
+};
+
+export function getEffectiveInvoiceStatus(quote: {
+  convertedSaleId?: string | null;
+  invoiceNumber?: string | null;
+  invoiceStatus?: string | null;
+}): InvoiceStatus | null {
+  if (!quote.invoiceNumber && !quote.convertedSaleId) return null;
+  if (quote.invoiceStatus === "VOIDED" || quote.invoiceStatus === "RETURNED") {
+    return quote.invoiceStatus;
+  }
+  return "GENERATED";
+}
+
 export function formatQuoteDateES(iso: string): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return iso;
@@ -79,10 +118,25 @@ export function formatQuoteDateES(iso: string): string {
   });
 }
 
-export function getPaymentBadge(sale?: ConvertedSaleSummary | null): {
+export function getPaymentBadge(
+  sale?: ConvertedSaleSummary | null,
+  invoiceStatus?: InvoiceStatus | null
+): {
   label: string;
   className: string;
 } {
+  if (invoiceStatus === "VOIDED") {
+    return {
+      label: "Factura anulada",
+      className: "bg-rose-50 text-rose-700 border border-rose-200",
+    };
+  }
+  if (invoiceStatus === "RETURNED") {
+    return {
+      label: "Factura devuelta",
+      className: "bg-amber-50 text-amber-800 border border-amber-200",
+    };
+  }
   if (!sale) {
     return {
       label: "Pendiente de cobro",

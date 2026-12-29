@@ -4,6 +4,7 @@ import { Prisma } from "@/generated/client";
 import { prisma } from "@/lib/prisma";
 import { getErrorMessage, getPrismaErrorCode, parseCalendarDateRD } from "@/lib/utils";
 import {
+  INVOICE_STATUSES,
   QUOTE_INCLUDE,
   QUOTE_STATUSES,
   QuoteServiceError,
@@ -13,10 +14,17 @@ import {
   generateNextQuoteNumber,
   isQuoteInvoiced,
   resolveCustomerIdChecked,
+  updateInvoiceStatusAtomic,
   updateQuoteAtomic,
 } from "@/lib/services/quotes";
 
 const quoteStatusSchema = z.enum(QUOTE_STATUSES);
+const invoiceStatusSchema = z.enum(INVOICE_STATUSES);
+
+const updateInvoiceStatusSchema = z.object({
+  id: z.string().trim().min(1, "ID requerido"),
+  invoiceStatus: invoiceStatusSchema,
+});
 
 const quoteItemSchema = z.object({
   presentationId: z.string().trim().min(1).optional().nullable(),
@@ -230,7 +238,30 @@ export async function PUT(request: Request) {
   }
 }
 
-// DELETE /api/cotizaciones — Cancelación lógica atómica
+// PATCH /api/cotizaciones — Cambiar estado de factura generada (GENERATED | VOIDED | RETURNED)
+export async function PATCH(request: Request) {
+  try {
+    const jsonResult = await parseJsonSafe(request);
+    if (!jsonResult.ok) {
+      return NextResponse.json({ success: false, error: "Cuerpo JSON inválido" }, { status: 400 });
+    }
+
+    const parsed = updateInvoiceStatusSchema.safeParse(jsonResult.body);
+    if (!parsed.success) {
+      return NextResponse.json(
+        { success: false, error: parsed.error.issues[0]?.message || "Estado de factura inválido" },
+        { status: 400 }
+      );
+    }
+
+    const updated = await updateInvoiceStatusAtomic(parsed.data.id, parsed.data.invoiceStatus);
+    return NextResponse.json({ success: true, data: updated });
+  } catch (error: unknown) {
+    return mapQuoteError(error, "Error al cambiar estado de la factura");
+  }
+}
+
+// DELETE /api/cotizaciones — Cancelación lógica únicamente para cotizaciones no facturadas
 export async function DELETE(request: Request) {
   try {
     const { searchParams } = new URL(request.url);

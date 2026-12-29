@@ -446,9 +446,11 @@ model Quote {
   notes         String?
   receivedBy      String?
   deliveredBy     String?
-  invoiceNumber   String?     @unique
-  invoicedAt      DateTime?
-  convertedSaleId String?     @unique
+  invoiceNumber          String?     @unique
+  invoicedAt             DateTime?
+  invoiceStatus          String?     // GENERATED | VOIDED | RETURNED
+  invoiceStatusUpdatedAt DateTime?
+  convertedSaleId        String?     @unique
   convertedSale   Sale?       @relation(fields: [convertedSaleId], references: [id], onDelete: SetNull)
   createdAt       DateTime    @default(now())
   updatedAt     DateTime    @updatedAt

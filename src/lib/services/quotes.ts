@@ -6,6 +6,9 @@ import { getPrismaErrorCode, parseCalendarDateRD } from "@/lib/utils";
 export const QUOTE_STATUSES = ["DRAFT", "SENT", "APPROVED", "REJECTED", "CANCELLED"] as const;
 export type QuoteStatus = (typeof QUOTE_STATUSES)[number];
 
+export const INVOICE_STATUSES = ["GENERATED", "VOIDED", "RETURNED"] as const;
+export type InvoiceStatus = (typeof INVOICE_STATUSES)[number];
+
 type DbClient = Prisma.TransactionClient | typeof prisma;
 
 export class QuoteServiceError extends Error {
@@ -63,6 +66,18 @@ export function isQuoteInvoiced(quote: {
   invoiceNumber?: string | null;
 }): boolean {
   return Boolean(quote.convertedSaleId || quote.invoiceNumber);
+}
+
+export function getEffectiveInvoiceStatus(quote: {
+  convertedSaleId?: string | null;
+  invoiceNumber?: string | null;
+  invoiceStatus?: string | null;
+}): InvoiceStatus | null {
+  if (!isQuoteInvoiced(quote)) return null;
+  if (quote.invoiceStatus === "VOIDED" || quote.invoiceStatus === "RETURNED") {
+    return quote.invoiceStatus;
+  }
+  return "GENERATED";
 }
 
 export function formatSequenceNumber(prefix: "COT" | "FAC", sequence: number): string {
@@ -266,6 +281,8 @@ export async function convertQuoteToInvoiceTx(tx: Prisma.TransactionClient, quot
       status: "APPROVED",
       invoiceNumber,
       invoicedAt,
+      invoiceStatus: "GENERATED",
+      invoiceStatusUpdatedAt: invoicedAt,
       convertedSaleId: sale.id,
       customerId: resolvedCustomer.customerId,
     },
@@ -386,10 +403,128 @@ export async function cancelQuoteAtomic(id: string) {
     if (!existing) throw new QuoteServiceError("Cotización no encontrada", 404);
     if (isQuoteInvoiced(existing)) {
       throw new QuoteServiceError(
-        `Esta cotización ya generó la factura ${existing.invoiceNumber ?? ""}. Anula la venta en Ventas & Cobros si corresponde.`,
+        `Las facturas no pueden eliminarse (${existing.invoiceNumber ?? ""}). Cambia su estado a Anulada o Devuelta si corresponde.`,
         409
       );
     }
     return existing;
+  });
+}
+
+export async function assertSaleWeeklyCloseOpen(
+  tx: Prisma.TransactionClient,
+  sale: { saleDate: Date; weeklyCloseId: string | null }
+): Promise<void> {
+  if (sale.weeklyCloseId) {
+    const directClose = await tx.weeklyClose.findUnique({
+      where: { id: sale.weeklyCloseId },
+      select: { isClosed: true },
+    });
+    if (directClose?.isClosed) {
+      throw new QuoteServiceError(
+        "No se puede modificar ni eliminar una factura de una semana con cuadre cerrado.",
+        409
+      );
+    }
+  }
+
+  const coveringClose = await tx.weeklyClose.findFirst({
+    where: {
+      isClosed: true,
+      weekStart: { lte: sale.saleDate },
+      weekEnd: { gte: sale.saleDate },
+    },
+    select: { id: true },
+  });
+  if (coveringClose) {
+    throw new QuoteServiceError(
+      "No se puede modificar ni eliminar una factura cuya fecha pertenece a un cuadre semanal cerrado.",
+      409
+    );
+  }
+}
+
+export function syncInvoiceStatusNote(existingNotes: string | null | undefined, status: InvoiceStatus): string | null {
+  const cleaned = (existingNotes ?? "")
+    .replace(/\s*\[Estado factura:\s*(?:ANULADA|DEVUELTA)\]/gi, "")
+    .trim();
+  const suffix =
+    status === "VOIDED"
+      ? " [Estado factura: ANULADA]"
+      : status === "RETURNED"
+      ? " [Estado factura: DEVUELTA]"
+      : "";
+  if (!suffix) return cleaned ? cleaned.slice(0, 500) : null;
+  const maxBase = 500 - suffix.length;
+  return `${cleaned.slice(0, Math.max(0, maxBase))}${suffix}`.trim();
+}
+
+export async function updateInvoiceStatusAtomic(id: string, nextInvoiceStatus: InvoiceStatus) {
+  return prisma.$transaction(async (tx) => {
+    const existing = await tx.quote.findUnique({
+      where: { id },
+      include: {
+        ...QUOTE_INCLUDE,
+        convertedSale: {
+          select: {
+            id: true,
+            saleDate: true,
+            notes: true,
+            weeklyCloseId: true,
+            status: true,
+          },
+        },
+      },
+    });
+    if (!existing) throw new QuoteServiceError("Cotización no encontrada", 404);
+    if (!isQuoteInvoiced(existing)) {
+      throw new QuoteServiceError("Esta cotización aún no ha sido convertida en factura.", 409);
+    }
+
+    const currentStatus = getEffectiveInvoiceStatus(existing);
+    if (currentStatus === nextInvoiceStatus) {
+      return tx.quote.findUniqueOrThrow({ where: { id }, include: { ...QUOTE_INCLUDE } });
+    }
+    if (nextInvoiceStatus === "GENERATED" && !existing.convertedSaleId) {
+      throw new QuoteServiceError(
+        "No se puede reactivar la factura porque no tiene una venta asociada.",
+        409
+      );
+    }
+    if (existing.convertedSale) {
+      await assertSaleWeeklyCloseOpen(tx, existing.convertedSale);
+    }
+
+    const prevCondition: Prisma.QuoteWhereInput =
+      currentStatus === "GENERATED"
+        ? { OR: [{ invoiceStatus: "GENERATED" }, { invoiceStatus: null }] }
+        : { invoiceStatus: currentStatus };
+
+    const guard = await tx.quote.updateMany({
+      where: {
+        id,
+        invoiceNumber: { not: null },
+        ...prevCondition,
+      },
+      data: {
+        invoiceStatus: nextInvoiceStatus,
+        invoiceStatusUpdatedAt: new Date(),
+      },
+    });
+    if (guard.count === 0) {
+      throw new QuoteServiceError("La factura fue modificada concurrentemente.", 409);
+    }
+
+    if (existing.convertedSaleId) {
+      await tx.sale.update({
+        where: { id: existing.convertedSaleId },
+        data: {
+          status: nextInvoiceStatus === "GENERATED" ? "ACTIVE" : "CANCELLED",
+          notes: syncInvoiceStatusNote(existing.convertedSale?.notes, nextInvoiceStatus),
+        },
+      });
+    }
+
+    return tx.quote.findUniqueOrThrow({ where: { id }, include: { ...QUOTE_INCLUDE } });
   });
 }

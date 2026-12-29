@@ -2,6 +2,11 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { Prisma } from "@/generated/client";
 import { prisma } from "@/lib/prisma";
+import {
+  QuoteServiceError,
+  assertSaleWeeklyCloseOpen,
+  syncInvoiceStatusNote,
+} from "@/lib/services/quotes";
 
 const saleTypeSchema = z.enum(["SALE", "GIFT", "INTERNAL"]);
 const paymentMethodSchema = z.enum(["EFECTIVO", "TRANSFERENCIA", "TARJETA", "PENDIENTE"]);
@@ -184,6 +189,7 @@ export async function GET(request: Request) {
             id: true,
             quoteNumber: true,
             invoiceNumber: true,
+            invoiceStatus: true,
           },
         },
       },
@@ -285,7 +291,11 @@ export async function PUT(request: Request) {
     const input = parsed.data;
     const existing = await prisma.sale.findUnique({
       where: { id: input.id },
-      include: { items: true, payments: true, sourceQuote: { select: { invoiceNumber: true } } },
+      include: {
+        items: true,
+        payments: true,
+        sourceQuote: { select: { id: true, invoiceNumber: true, invoiceStatus: true } },
+      },
     });
     if (!existing) {
       return NextResponse.json({ success: false, error: "Venta no encontrada" }, { status: 404 });
@@ -352,6 +362,31 @@ export async function PUT(request: Request) {
     const newBalance = isNonRevenue ? 0 : Math.max(0, newTotalCents - newCollected);
 
     const updated = await prisma.$transaction(async (tx) => {
+      const statusChanged = input.status !== undefined && input.status !== existing.status;
+      let nextNotes = input.notes !== undefined ? input.notes : existing.notes;
+      if (statusChanged && existing.sourceQuote?.invoiceNumber) {
+        await assertSaleWeeklyCloseOpen(tx, existing);
+        if (input.status === "ACTIVE" && existing.sourceQuote.invoiceStatus === "RETURNED") {
+          throw new QuoteServiceError(
+            "Esta venta corresponde a una factura Devuelta. Reactívala desde el módulo de Cotizaciones.",
+            409
+          );
+        }
+        const nextInvStatus = input.status === "CANCELLED" ? "VOIDED" : "GENERATED";
+        await tx.quote.updateMany({
+          where: {
+            id: existing.sourceQuote.id,
+            convertedSaleId: input.id,
+            invoiceNumber: { not: null },
+          },
+          data: {
+            invoiceStatus: nextInvStatus,
+            invoiceStatusUpdatedAt: new Date(),
+          },
+        });
+        nextNotes = syncInvoiceStatusNote(nextNotes, nextInvStatus);
+      }
+
       if (formattedItems) {
         await tx.saleItem.deleteMany({ where: { saleId: input.id } });
         await tx.saleItem.createMany({
@@ -372,7 +407,7 @@ export async function PUT(request: Request) {
             productionBatch: input.productionBatch || null,
           }),
           ...(input.reviewFlag !== undefined && { reviewFlag: input.reviewFlag }),
-          ...(input.notes !== undefined && { notes: input.notes }),
+          notes: nextNotes,
           ...(input.status !== undefined && { status: input.status }),
           totalCents: newTotalCents,
           totalCostCents,
@@ -389,29 +424,78 @@ export async function PUT(request: Request) {
 
     return NextResponse.json({ success: true, data: updated });
   } catch (error: unknown) {
+    if (error instanceof QuoteServiceError) {
+      return NextResponse.json({ success: false, error: error.message }, { status: error.status });
+    }
     return NextResponse.json({ success: false, error: getErrorMessage(error) }, { status: 500 });
   }
 }
 
-// DELETE /api/ventas — Anular venta
+// DELETE /api/ventas — Anular venta (y sincronizar factura vinculada si aplica)
 export async function DELETE(request: Request) {
   try {
     const { searchParams } = new URL(request.url);
     const id = searchParams.get("id");
     if (!id) return NextResponse.json({ success: false, error: "ID requerido" }, { status: 400 });
 
-    const existing = await prisma.sale.findUnique({ where: { id } });
-    if (!existing) {
-      return NextResponse.json({ success: false, error: "Venta no encontrada" }, { status: 404 });
-    }
+    const cancelled = await prisma.$transaction(async (tx) => {
+      const existing = await tx.sale.findUnique({
+        where: { id },
+        include: {
+          sourceQuote: {
+            select: {
+              id: true,
+              invoiceNumber: true,
+              invoiceStatus: true,
+            },
+          },
+        },
+      });
+      if (!existing) {
+        throw new QuoteServiceError("Venta no encontrada", 404);
+      }
 
-    const cancelled = await prisma.sale.update({
-      where: { id },
-      data: { status: "CANCELLED" },
+      const isLinkedInvoice = Boolean(existing.sourceQuote?.invoiceNumber);
+      if (isLinkedInvoice) {
+        await assertSaleWeeklyCloseOpen(tx, existing);
+      }
+
+      const updatedSale = await tx.sale.update({
+        where: { id },
+        data: {
+          status: "CANCELLED",
+          ...(isLinkedInvoice && {
+            notes: syncInvoiceStatusNote(existing.notes, "VOIDED"),
+          }),
+        },
+      });
+
+      if (
+        existing.sourceQuote?.invoiceNumber &&
+        (!existing.sourceQuote.invoiceStatus ||
+          existing.sourceQuote.invoiceStatus === "GENERATED")
+      ) {
+        await tx.quote.updateMany({
+          where: {
+            id: existing.sourceQuote.id,
+            convertedSaleId: id,
+            invoiceNumber: { not: null },
+            OR: [{ invoiceStatus: "GENERATED" }, { invoiceStatus: null }],
+          },
+          data: {
+            invoiceStatus: "VOIDED",
+            invoiceStatusUpdatedAt: new Date(),
+          },
+        });
+      }
+      return updatedSale;
     });
 
     return NextResponse.json({ success: true, data: cancelled });
   } catch (error: unknown) {
+    if (error instanceof QuoteServiceError) {
+      return NextResponse.json({ success: false, error: error.message }, { status: error.status });
+    }
     return NextResponse.json({ success: false, error: getErrorMessage(error) }, { status: 500 });
   }
 }

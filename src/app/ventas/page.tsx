@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 import {
   ShoppingCart,
   Plus,
@@ -15,9 +15,15 @@ import {
   Truck,
   Tag,
   AlertTriangle,
+  FileText,
+  Check,
 } from "lucide-react";
 import { Header } from "@/components/layout/Header";
 import { formatDOP } from "@/lib/utils";
+import {
+  buildSalesTxtFilename,
+  formatSalesSummaryByCustomerTxt,
+} from "@/lib/services/sales-txt-export";
 
 interface PaymentItem {
   id: string;
@@ -109,6 +115,14 @@ export default function VentasPage() {
   const [isPaymentModalOpen, setIsPaymentModalOpen] = useState(false);
   const [selectedSaleForPayment, setSelectedSaleForPayment] = useState<SaleData | null>(null);
   const [paymentError, setPaymentError] = useState<string | null>(null);
+  const [txtExported, setTxtExported] = useState(false);
+  const exportTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (exportTimerRef.current) clearTimeout(exportTimerRef.current);
+    };
+  }, []);
 
   // Formulario de Venta (Crear / Editar)
   const [saleForm, setSaleForm] = useState({
@@ -409,6 +423,37 @@ export default function VentasPage() {
     }
   };
 
+  const handleExportTxt = () => {
+    if (filteredSales.length === 0) return;
+    const statusLabels: Record<string, string> = {
+      ALL: "Todas",
+      PAID: "Pagadas",
+      PARTIAL: "Abono Parcial",
+      PENDING: "Pendientes",
+      GIFT_INTERNAL: "Regalos / Consumo",
+      REVIEW: "Por Revisar",
+    };
+    const content = formatSalesSummaryByCustomerTxt(filteredSales, {
+      statusLabel: statusLabels[statusFilter] ?? "Todas",
+      batchLabel: batchFilter === "ALL" ? "Todas las jornadas" : batchFilter,
+      searchQuery: search,
+    });
+    const filename = buildSalesTxtFilename({ batchFilter, statusFilter });
+    const blob = new Blob(["\uFEFF" + content], { type: "text/plain;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+
+    setTxtExported(true);
+    if (exportTimerRef.current) clearTimeout(exportTimerRef.current);
+    exportTimerRef.current = setTimeout(() => setTxtExported(false), 2500);
+  };
+
   return (
     <div className="min-h-screen bg-cream-100 pb-16">
       <Header
@@ -481,6 +526,18 @@ export default function VentasPage() {
                 title="Recargar"
               >
                 <RefreshCw className="w-5 h-5" />
+              </button>
+
+              <button
+                type="button"
+                onClick={handleExportTxt}
+                disabled={loading || filteredSales.length === 0}
+                title="Exportar archivo TXT con las ventas visibles resumidas por cliente"
+                aria-label="Exportar TXT de ventas resumidas por cliente"
+                className="flex items-center gap-2 border border-plum-300 bg-white hover:bg-plum-50 text-plum-700 text-xs font-semibold px-3.5 py-2.5 rounded-xl transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-plum-500 disabled:opacity-45 disabled:cursor-not-allowed disabled:hover:bg-white"
+              >
+                {txtExported ? <Check className="w-4 h-4 text-emerald-600" /> : <FileText className="w-4 h-4" />}
+                {txtExported ? "TXT generado" : "Exportar TXT"}
               </button>
 
               <button

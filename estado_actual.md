@@ -1,6 +1,6 @@
 # ESTADO ACTUAL — K_SWEET (GEM PROYECTOS SOFTWARE V3.0)
 
-Última actualización: 28 de diciembre de 2026 (Zona: `America/Santo_Domingo`)
+Última actualización: 29 de diciembre de 2026 (Zona: `America/Santo_Domingo`)
 
 ---
 
@@ -10,7 +10,9 @@
 - **Compilación y Pruebas:**
   - `npx tsc --noEmit` -> `exit code 0`.
   - `node scripts/run_domain_tests.mjs` -> `18/18 PASS` (`exit code 0`).
-  - `npx vitest run` -> `30/30 PASS` (`exit code 0`: `excel-import.test.ts` 7, `receipt-and-storage.test.ts` 8, `ksweet_domain.test.ts` 15).
+  - `npx vitest run` -> `37/37 PASS` (`exit code 0`: `quotes-invoice-lifecycle.test.ts` 3, `sales-txt-export.test.ts` 4, `excel-import.test.ts` 7, `receipt-and-storage.test.ts` 8, `ksweet_domain.test.ts` 15).
+  - Verificación Regla No Eliminación de Facturas (`/cotizaciones`): `DeleteInvoiceModal.tsx` y `deleteInvoiceAtomic` eliminados (`NONE` refs); `DELETE /api/cotizaciones?id=...` y `?mode=DELETE_ALL` responden `409` sobre `FAC-0001`; `PAGE_HAS_ELIMINAR_FACTURA: false`.
+  - Verificación `/ventas` Exportar TXT: `HTTP 200` (`HAS_EXPORT_BTN=True`), `themis_fast_scan.py` `0` hallazgos `CRITICO`/`ALTO`.
   - Pruebas E2E en vivo Carga Excel (Recetas y Postres): `PASS` (`xlsx@0.20.3`, HTTP `200` en `/importar`, plantillas `recetas`/`postres` y respaldo JSON; `.zip -> 400`, `#REF! commit -> 400`, `SKIP` sin nuevos -> `400` sin `ImportSession`, cascada `PRE-002` `totalCostCents: 4000` preservando `finalPriceCents: 50000`, limpieza `recipes: 64, pres: 169, sessions: 0`).
   - Pruebas E2E en vivo Cargar Factura OCR: `PASS` (imagen PNG sintética dominicana leída con WinRT OCR local, proveedor `"La Sirena"`, fecha `2026-12-28`, total `RD$ 595.00`, separación `INGREDIENT`/`UTENSIL`, rechazo `400` a SVG disfrazado y path traversal, `400` a `ingredientId` en `OPERATIONAL`, headers `CSP: sandbox` / `inline` / `nosniff`, `CREATE_BATCH` con delta `RF-020` exacto y limpieza automática de imagen huérfana al borrar última referencia).
   - Pruebas E2E en vivo Cotización → Factura: `PASS` (`DRAFT -> SENT -> APPROVED`, factura `FAC-XXXX` y `Sale` con costo congelado `RF-014`, concurrencia `[200, 200]` idempotente, bloqueos `409` en `CANCELLED -> APPROVED` y mutaciones de factura/venta vinculada, `400` en descuento excesivo/fecha rollover `T`, `404` en `customerId` inexistente, limpieza confirmada `quotes: 1, sales: 13`).
@@ -26,8 +28,8 @@
 
 ## 2. MÓDULOS ACTIVOS
 1. **Panel Principal** (`/`) — KPIs reales, alertas y evolución mensual.
-2. **Ventas & Cobros** (`/ventas`) — Carrito multi-producto, envíos, descuentos, regalos/consumo y abonos.
-3. **Cotizaciones & Facturación** (`/cotizaciones`) — Cambio de estados (`Borrador`, `Enviada`, `Aprobada → Factura`, `Rechazada`), confirmación inline antes de aprobar, conversión atómica e idempotente a **Factura** (`FAC-XXXX` registrada automáticamente en `/ventas` con costo congelado `RF-014` y saldo pendiente de cobro), impresión segura de factura/cotización y protección `409` contra modificaciones o anulaciones posteriores.
+2. **Ventas & Cobros** (`/ventas`) — Carrito multi-producto, envíos, descuentos, regalos/consumo, abonos y botón **Exportar TXT** (ventas visibles resumidas por cliente, productos y totales en UTF-8 BOM + CRLF).
+3. **Cotizaciones & Facturación** (`/cotizaciones`) — Cambio de estados (`Borrador`, `Enviada`, `Aprobada → Factura`, `Rechazada`), revisión/edición previa antes de emitir factura final (**"Editar antes"** / **"Facturar"** / **"Solo guardar cotización"**), ciclo de vida de facturas (**`Generada`**, **`Anulada`**, **`Devuelta`**) sincronizado atómicamente con `/ventas` (y `weeklyClose` cerrado), impresión segura y **bloqueo `409` total contra eliminación de facturas** (las facturas emitidas solo pueden anularse o marcarse devueltas; las cotizaciones no facturadas sí admiten cancelación).
 4. **Cuadre Semanal (L-D)** (`/cuadre`) — Arqueo de efectivo, separación de COGS y bloqueo `409` post-cierre.
 5. **Ingredientes & Insumos** (`/ingredientes`) — Catálogo de `Producto precios` con casilla editable `Referencia / Tamaño`.
 6. **Suplidores** (`/suplidores`) — Directorio CRUD con prevención de duplicados e insumos asociados.
@@ -40,6 +42,8 @@
 13. **Centro de Mantenimientos** (`/mantenimientos`).
 
 ## 3. COMPUERTAS DE AUDITORÍA
+- Entrega Ciclo de Vida Facturas en Cotizaciones (GEM V3 Tier 2 — 2026-12-29): **APROBADA** por `themis_fiscal_codigo` y `themis_auditor_antislop` (`APROBADO CON OBSERVACIONES`, `0` `CRÍTICO` / `0` `ALTO`; corregidos TOCTOU/sync `PUT`/`DELETE /api/ventas`, guarda anti-carrera `deleteMany` en pagos, error inline en `QuotePreviewModal`, `?mode=` vacío `400`, `formatDOP` y accesibilidad de modales).
+- Entrega Exportar TXT Ventas por Cliente (GEM V3 Tier 1 — 2026-12-29): **APROBADA** por `themis_fiscal_codigo` (`APROBADO CON OBSERVACIONES`, 0 `CRÍTICO` / 0 `ALTO`).
 - Entrega Carga de Excel Recetas y Postres (GEM V3 Tier 2, Ronda 2 — 2026-12-28): **APROBADA** por `themis_fiscal_codigo` (`APROBADO CON OBSERVACIONES`, 0 `CRÍTICO` / 0 `ALTO`) y `themis_auditor_antislop` (`APROBADO / LIMPIO`). `xlsx` parcheado a `0.20.3`.
 - Entrega Cargar Factura OCR en Gastos (GEM V3 Tier 2, Ronda 2 — 2026-12-28): **APROBADA** por `themis_fiscal_codigo` (`APROBADO CON OBSERVACIONES`, 0 `CRÍTICO` / 0 `ALTO` / 0 `MEDIO` bloqueantes) y `themis_auditor_antislop` (`APROBADO / LIMPIO`).
 - Entrega Cotizaciones → Factura (GEM V3 Tier 2, Ronda 2 — 2026-12-28): **APROBADA** por `themis_fiscal_codigo` (`APROBADO CON OBSERVACIONES`, 0 `CRÍTICO` / 0 `ALTO`) y `themis_auditor_antislop` (`APROBADO / LIMPIO`).

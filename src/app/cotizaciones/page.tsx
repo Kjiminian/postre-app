@@ -3,6 +3,7 @@
 import { useState, useEffect, useMemo } from "react";
 import Link from "next/link";
 import {
+  Ban,
   FileText,
   Plus,
   Search,
@@ -19,10 +20,13 @@ import {
 import { Header } from "@/components/layout/Header";
 import { formatDOP, getTodayISORD } from "@/lib/utils";
 import {
+  INVOICE_STATUS_META,
+  InvoiceStatus,
   QuoteRecord,
   QuoteStatus,
   STATUS_META,
   formatQuoteDateES,
+  getEffectiveInvoiceStatus,
   getPaymentBadge,
 } from "@/components/cotizaciones/types";
 import { QuotePreviewModal } from "@/components/cotizaciones/QuotePreviewModal";
@@ -86,17 +90,22 @@ export default function CotizacionesPage() {
 
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<
-    "ALL" | "DRAFT" | "SENT" | "APPROVED" | "REJECTED"
+    "ALL" | "DRAFT" | "SENT" | "APPROVED" | "VOIDED_RETURNED" | "REJECTED"
   >("ALL");
   const [confirmCancelId, setConfirmCancelId] = useState<string | null>(null);
   const [cancellingId, setCancellingId] = useState<string | null>(null);
   const [confirmApproveId, setConfirmApproveId] = useState<string | null>(null);
+  const [confirmInvoiceStatus, setConfirmInvoiceStatus] = useState<{
+    quoteId: string;
+    nextStatus: InvoiceStatus;
+  } | null>(null);
   const [updatingStatusId, setUpdatingStatusId] = useState<string | null>(null);
   const [lastInvoicedQuote, setLastInvoicedQuote] = useState<QuoteRecord | null>(null);
 
   // Modal Crear / Editar
   const [isFormModalOpen, setIsFormModalOpen] = useState(false);
   const [editingQuote, setEditingQuote] = useState<QuoteRecord | null>(null);
+  const [convertingBeforeInvoice, setConvertingBeforeInvoice] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [presSearch, setPresSearch] = useState("");
@@ -144,6 +153,18 @@ export default function CotizacionesPage() {
     loadData();
   }, []);
 
+  useEffect(() => {
+    if (!isFormModalOpen) return;
+    function handleKeyDown(e: KeyboardEvent) {
+      if (e.key === "Escape" && !saving) {
+        setIsFormModalOpen(false);
+        setConvertingBeforeInvoice(false);
+      }
+    }
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [isFormModalOpen, saving]);
+
   const filteredPresentations = useMemo(() => {
     const q = presSearch.trim().toLowerCase();
     if (!q) return presentations;
@@ -158,7 +179,14 @@ export default function CotizacionesPage() {
   const filteredQuotes = useMemo(() => {
     const q = search.trim().toLowerCase();
     return quotes.filter((quote) => {
-      if (statusFilter !== "ALL" && quote.status !== statusFilter) return false;
+      const invStatus = getEffectiveInvoiceStatus(quote);
+      if (statusFilter === "APPROVED") {
+        if (!(quote.status === "APPROVED" && invStatus === "GENERATED")) return false;
+      } else if (statusFilter === "VOIDED_RETURNED") {
+        if (!(invStatus === "VOIDED" || invStatus === "RETURNED")) return false;
+      } else if (statusFilter !== "ALL" && quote.status !== statusFilter) {
+        return false;
+      }
       if (!q) return true;
       const itemsText = quote.items.map((i) => i.productName).join(" ").toLowerCase();
       return (
@@ -171,7 +199,10 @@ export default function CotizacionesPage() {
   }, [quotes, search, statusFilter]);
 
   const approvedCount = useMemo(
-    () => quotes.filter((q) => q.status === "APPROVED").length,
+    () =>
+      quotes.filter(
+        (q) => q.status === "APPROVED" && getEffectiveInvoiceStatus(q) === "GENERATED"
+      ).length,
     [quotes]
   );
   const pendingCount = useMemo(
@@ -181,13 +212,18 @@ export default function CotizacionesPage() {
   const totalQuotedCents = useMemo(
     () =>
       quotes
-        .filter((q) => q.status !== "REJECTED" && q.status !== "CANCELLED")
+        .filter((q) => {
+          if (q.status === "REJECTED" || q.status === "CANCELLED") return false;
+          const invStatus = getEffectiveInvoiceStatus(q);
+          return invStatus !== "VOIDED" && invStatus !== "RETURNED";
+        })
         .reduce((sum, q) => sum + q.totalCents, 0),
     [quotes]
   );
 
   const handleOpenCreate = () => {
     setEditingQuote(null);
+    setConvertingBeforeInvoice(false);
     setFormError(null);
     setPresSearch("");
     setSelectedPresId(presentations[0]?.id || "");
@@ -207,8 +243,9 @@ export default function CotizacionesPage() {
     setIsFormModalOpen(true);
   };
 
-  const handleOpenEdit = (quote: QuoteRecord) => {
+  const handleOpenEdit = (quote: QuoteRecord, forFinalInvoice = false) => {
     setEditingQuote(quote);
+    setConvertingBeforeInvoice(forFinalInvoice);
     setFormError(null);
     setPresSearch("");
     setSelectedPresId(presentations[0]?.id || "");
@@ -220,7 +257,7 @@ export default function CotizacionesPage() {
       logoDataUrl: quote.logoDataUrl || "/logo.png",
       customerId: quote.customerId || "",
       customerName: quote.customerName,
-      status: quote.status,
+      status: forFinalInvoice ? "APPROVED" : quote.status,
       discountDOP: quote.discountCents / 100,
       shippingDOP: quote.shippingCents / 100,
       notes: quote.notes || "",
@@ -236,6 +273,12 @@ export default function CotizacionesPage() {
       })),
     });
     setIsFormModalOpen(true);
+  };
+
+  const handleOpenEditForInvoice = (quote: QuoteRecord) => {
+    setConfirmApproveId(null);
+    setViewingQuote(null);
+    handleOpenEdit(quote, true);
   };
 
   const handleLogoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -307,8 +350,7 @@ export default function CotizacionesPage() {
     }));
   };
 
-  const handleSaveQuote = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const submitQuoteForm = async (overrideStatus?: QuoteStatus) => {
     setFormError(null);
     setFeedbackSuccess(null);
     setFeedbackError(null);
@@ -338,7 +380,7 @@ export default function CotizacionesPage() {
         logoDataUrl: quoteForm.logoDataUrl || null,
         customerId: quoteForm.customerId || null,
         customerName: quoteForm.customerName.trim(),
-        status: quoteForm.status,
+        status: overrideStatus ?? quoteForm.status,
         discountCents: Math.round((Number(quoteForm.discountDOP) || 0) * 100),
         shippingCents: Math.round((Number(quoteForm.shippingDOP) || 0) * 100),
         notes: quoteForm.notes.trim() || null,
@@ -364,6 +406,7 @@ export default function CotizacionesPage() {
       }
 
       setIsFormModalOpen(false);
+      setConvertingBeforeInvoice(false);
       const savedQuote = json.data as QuoteRecord;
       if (json.invoiced && savedQuote.invoiceNumber) {
         notifyInvoicedSuccess(savedQuote);
@@ -380,6 +423,44 @@ export default function CotizacionesPage() {
       setFormError(err instanceof Error ? err.message : "Error al guardar cotización");
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleSaveQuote = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await submitQuoteForm();
+  };
+
+  const handleInvoiceStatusChange = async (quoteId: string, nextInvoiceStatus: InvoiceStatus) => {
+    setFeedbackSuccess(null);
+    setFeedbackError(null);
+    setUpdatingStatusId(quoteId);
+    try {
+      const res = await fetch("/api/cotizaciones", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: quoteId, invoiceStatus: nextInvoiceStatus }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.success) {
+        throw new Error(json.error || "No se pudo cambiar el estado de la factura");
+      }
+      const updated = json.data as QuoteRecord;
+      setConfirmInvoiceStatus(null);
+      if (viewingQuote && viewingQuote.id === updated.id) {
+        setViewingQuote(updated);
+      }
+      setLastInvoicedQuote(null);
+      setFeedbackSuccess(
+        `Factura ${updated.invoiceNumber} actualizada a ${INVOICE_STATUS_META[nextInvoiceStatus].label}.`
+      );
+      await loadData();
+    } catch (err: unknown) {
+      setFeedbackError(
+        err instanceof Error ? err.message : "Error al actualizar estado de la factura"
+      );
+    } finally {
+      setUpdatingStatusId(null);
     }
   };
 
@@ -541,7 +622,8 @@ export default function CotizacionesPage() {
               { id: "ALL" as const, label: `Todas (${quotes.length})` },
               { id: "DRAFT" as const, label: "Borrador" },
               { id: "SENT" as const, label: "Enviadas" },
-              { id: "APPROVED" as const, label: "Aprobadas" },
+              { id: "APPROVED" as const, label: "Facturadas" },
+              { id: "VOIDED_RETURNED" as const, label: "Anuladas / Devueltas" },
               { id: "REJECTED" as const, label: "Rechazadas" },
             ].map((tab) => (
               <button
@@ -604,8 +686,9 @@ export default function CotizacionesPage() {
           <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-700 flex items-center justify-between">
             <span>{feedbackError}</span>
             <button
+              type="button"
               onClick={() => setFeedbackError(null)}
-              className="font-bold hover:text-rose-900"
+              className="font-bold hover:text-rose-900 rounded px-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500"
             >
               Cerrar
             </button>
@@ -625,8 +708,9 @@ export default function CotizacionesPage() {
             <h3 className="text-base font-bold text-rose-800">Error al cargar cotizaciones</h3>
             <p className="text-xs text-rose-600">{error}</p>
             <button
+              type="button"
               onClick={loadData}
-              className="inline-flex items-center gap-2 px-4 py-2 bg-rose-600 text-white text-xs font-semibold rounded-xl hover:bg-rose-700"
+              className="inline-flex items-center gap-2 px-4 py-2 bg-rose-600 text-white text-xs font-semibold rounded-xl hover:bg-rose-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500"
             >
               <RefreshCw className="w-4 h-4" />
               Reintentar
@@ -644,18 +728,20 @@ export default function CotizacionesPage() {
             <div className="flex items-center justify-center gap-2 pt-1">
               {hasFilters && (
                 <button
+                  type="button"
                   onClick={() => {
                     setSearch("");
                     setStatusFilter("ALL");
                   }}
-                  className="px-4 py-2 border border-cream-300 rounded-xl text-xs font-semibold text-ink hover:bg-cream-100"
+                  className="px-4 py-2 border border-cream-300 rounded-xl text-xs font-semibold text-ink hover:bg-cream-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-plum-500"
                 >
                   Limpiar filtros
                 </button>
               )}
               <button
+                type="button"
                 onClick={handleOpenCreate}
-                className="inline-flex items-center gap-1.5 px-4 py-2 bg-plum-600 hover:bg-plum-700 text-white text-xs font-semibold rounded-xl"
+                className="inline-flex items-center gap-1.5 px-4 py-2 bg-plum-600 hover:bg-plum-700 text-white text-xs font-semibold rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-plum-500"
               >
                 <Plus className="w-3.5 h-3.5" />
                 Crear Cotización
@@ -680,13 +766,30 @@ export default function CotizacionesPage() {
                   {filteredQuotes.map((q) => {
                     const meta = STATUS_META[q.status] || STATUS_META.DRAFT;
                     const isInvoice = q.status === "APPROVED" && Boolean(q.invoiceNumber);
-                    const paymentBadge = isInvoice ? getPaymentBadge(q.convertedSale) : null;
+                    const invoiceStatus = isInvoice
+                      ? getEffectiveInvoiceStatus(q) ?? "GENERATED"
+                      : null;
+                    const invoiceMeta = invoiceStatus ? INVOICE_STATUS_META[invoiceStatus] : null;
+                    const paymentBadge = isInvoice
+                      ? getPaymentBadge(q.convertedSale, invoiceStatus)
+                      : null;
+                    const isPendingInvoiceStatus =
+                      confirmInvoiceStatus?.quoteId === q.id ? confirmInvoiceStatus.nextStatus : null;
+                    const hasPayments = (q.convertedSale?.collectedCents ?? 0) > 0;
                     return (
                       <tr key={q.id} className="hover:bg-cream-50/70 transition-colors">
                         <td className="py-3.5 px-4">
                           <span className="font-bold text-plum-700 block">{q.quoteNumber}</span>
-                          {isInvoice && (
-                            <span className="text-[11px] font-bold text-emerald-700 block">
+                          {isInvoice && invoiceMeta && (
+                            <span
+                              className={`text-[11px] font-bold block ${
+                                invoiceStatus === "VOIDED"
+                                  ? "text-rose-700 line-through"
+                                  : invoiceStatus === "RETURNED"
+                                  ? "text-amber-700"
+                                  : "text-emerald-700"
+                              }`}
+                            >
                               Factura: {q.invoiceNumber}
                             </span>
                           )}
@@ -717,39 +820,92 @@ export default function CotizacionesPage() {
                           {formatDOP(q.totalCents)}
                         </td>
                         <td className="py-3.5 px-4">
-                          {isInvoice ? (
-                            <div className="space-y-1">
-                              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                                <CheckCircle2 className="w-3 h-3" />
-                                Facturada · {q.invoiceNumber}
-                              </span>
+                          {isInvoice && invoiceStatus && invoiceMeta ? (
+                            <div className="space-y-1.5">
+                              {isPendingInvoiceStatus ? (
+                                <div className="inline-flex flex-wrap items-center gap-1.5 bg-rose-50 border border-rose-200 px-2.5 py-1.5 rounded-lg">
+                                  <span className="text-[11px] font-semibold text-rose-900">
+                                    ¿Marcar {INVOICE_STATUS_META[isPendingInvoiceStatus].label}?
+                                    {hasPayments ? " (tiene cobros)" : ""}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    disabled={updatingStatusId === q.id}
+                                    onClick={() =>
+                                      void handleInvoiceStatusChange(q.id, isPendingInvoiceStatus)
+                                    }
+                                    className="px-2 py-0.5 bg-rose-600 text-white rounded text-[11px] font-bold hover:bg-rose-700 disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500"
+                                  >
+                                    {updatingStatusId === q.id ? "..." : "Sí"}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={updatingStatusId === q.id}
+                                    onClick={() => setConfirmInvoiceStatus(null)}
+                                    className="px-1.5 py-0.5 text-ink-light hover:text-ink text-[11px] rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-plum-500"
+                                  >
+                                    No
+                                  </button>
+                                </div>
+                              ) : (
+                                <select
+                                  value={invoiceStatus}
+                                  disabled={updatingStatusId === q.id}
+                                  onChange={(e) => {
+                                    const next = e.target.value as InvoiceStatus;
+                                    if (next === invoiceStatus) return;
+                                    if (next === "VOIDED" || next === "RETURNED") {
+                                      setConfirmInvoiceStatus({ quoteId: q.id, nextStatus: next });
+                                    } else {
+                                      void handleInvoiceStatusChange(q.id, next);
+                                    }
+                                  }}
+                                  aria-label={`Estado de factura ${q.invoiceNumber}`}
+                                  className={`px-2.5 py-1 rounded-full text-[11px] font-bold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-plum-500 ${invoiceMeta.className}`}
+                                >
+                                  <option value="GENERATED">Generada · {q.invoiceNumber}</option>
+                                  <option value="VOIDED">Anulada · {q.invoiceNumber}</option>
+                                  <option value="RETURNED">Devuelta · {q.invoiceNumber}</option>
+                                </select>
+                              )}
                               <div className="flex items-center gap-2 text-[10px]">
                                 {paymentBadge && (
                                   <span className={`px-2 py-0.5 rounded-full font-semibold ${paymentBadge.className}`}>
                                     {paymentBadge.label}
                                   </span>
                                 )}
-                                <Link
-                                  href="/ventas"
-                                  className="text-plum-600 hover:underline font-semibold inline-flex items-center gap-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-plum-500 rounded"
-                                >
-                                  Ver venta
-                                  <ExternalLink className="w-2.5 h-2.5" />
-                                </Link>
+                                {invoiceStatus === "GENERATED" && (
+                                  <Link
+                                    href="/ventas"
+                                    className="text-plum-600 hover:underline font-semibold inline-flex items-center gap-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-plum-500 rounded"
+                                  >
+                                    Ver venta
+                                    <ExternalLink className="w-2.5 h-2.5" />
+                                  </Link>
+                                )}
                               </div>
                             </div>
                           ) : confirmApproveId === q.id ? (
                             <div className="inline-flex flex-wrap items-center gap-1.5 bg-emerald-50 border border-emerald-200 px-2.5 py-1.5 rounded-lg">
                               <span className="text-[11px] font-semibold text-emerald-900">
-                                ¿Aprobar y facturar?
+                                ¿Facturar?
                               </span>
+                              <button
+                                type="button"
+                                disabled={updatingStatusId === q.id}
+                                onClick={() => handleOpenEditForInvoice(q)}
+                                className="inline-flex items-center gap-1 px-2 py-0.5 bg-white text-plum-700 border border-plum-300 rounded text-[11px] font-bold hover:bg-cream-100 disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-plum-500"
+                              >
+                                <Edit2 className="w-2.5 h-2.5" />
+                                Editar antes
+                              </button>
                               <button
                                 type="button"
                                 disabled={updatingStatusId === q.id}
                                 onClick={() => void handleQuickStatusChange(q.id, "APPROVED")}
                                 className="px-2 py-0.5 bg-emerald-600 text-white rounded text-[11px] font-bold hover:bg-emerald-700 disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
                               >
-                                {updatingStatusId === q.id ? "..." : "Sí"}
+                                {updatingStatusId === q.id ? "..." : "Emitir ya"}
                               </button>
                               <button
                                 type="button"
@@ -820,12 +976,41 @@ export default function CotizacionesPage() {
                                 <Eye className="w-3.5 h-3.5" />
                                 <span>{isInvoice ? "Ver / Imprimir Factura" : "Ver / Imprimir"}</span>
                               </button>
-                              {!isInvoice && (
+                              {isInvoice ? (
+                                invoiceStatus === "GENERATED" && (
+                                  <button
+                                    type="button"
+                                    disabled={updatingStatusId === q.id}
+                                    onClick={() =>
+                                      setConfirmInvoiceStatus({
+                                        quoteId: q.id,
+                                        nextStatus: "VOIDED",
+                                      })
+                                    }
+                                    title="Anular factura"
+                                    aria-label={`Anular factura ${q.invoiceNumber}`}
+                                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-semibold transition-colors disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500"
+                                  >
+                                    <Ban className="w-3.5 h-3.5" />
+                                    <span>Anular</span>
+                                  </button>
+                                )
+                              ) : (
                                 <>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleOpenEditForInvoice(q)}
+                                    title="Revisar y convertir en factura"
+                                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
+                                  >
+                                    <CheckCircle2 className="w-3.5 h-3.5" />
+                                    <span>Facturar</span>
+                                  </button>
                                   <button
                                     type="button"
                                     onClick={() => handleOpenEdit(q)}
                                     title="Editar cotización"
+                                    aria-label={`Editar cotización ${q.quoteNumber}`}
                                     className="p-1.5 text-ink-light hover:text-plum-600 hover:bg-cream-200 rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-plum-500"
                                   >
                                     <Edit2 className="w-4 h-4" />
@@ -834,6 +1019,7 @@ export default function CotizacionesPage() {
                                     type="button"
                                     onClick={() => setConfirmCancelId(q.id)}
                                     title="Anular cotización"
+                                    aria-label={`Anular cotización ${q.quoteNumber}`}
                                     className="p-1.5 text-ink-light hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500"
                                   >
                                     <Trash2 className="w-4 h-4" />
@@ -855,28 +1041,53 @@ export default function CotizacionesPage() {
 
       {/* MODAL CREAR / EDITAR COTIZACIÓN */}
       {isFormModalOpen && (
-        <div className="fixed inset-0 z-50 bg-ink/50 flex items-center justify-center p-4 print:hidden">
+        <div
+          className="fixed inset-0 z-50 bg-ink/50 flex items-center justify-center p-4 print:hidden"
+          role="dialog"
+          aria-modal="true"
+          aria-label={editingQuote ? `Editar cotización ${editingQuote.quoteNumber}` : "Nueva cotización"}
+        >
           <div className="bg-white rounded-3xl max-w-5xl w-full max-h-[92vh] overflow-y-auto p-6 shadow-2xl border border-cream-300 space-y-5">
             <div className="flex items-center justify-between border-b border-cream-200 pb-3">
               <div>
                 <h2 className="text-lg font-serif font-bold text-ink">
-                  {editingQuote
+                  {convertingBeforeInvoice && editingQuote
+                    ? `Revisar ${editingQuote.quoteNumber} antes de Facturar`
+                    : editingQuote
                     ? `Editar Cotización ${editingQuote.quoteNumber}`
                     : "Nueva Cotización"}
                 </h2>
                 <p className="text-xs text-ink-light">
-                  Personaliza el logo, datos del cliente, productos, cantidades, precios e importe total.
+                  {convertingBeforeInvoice
+                    ? "Ajusta productos, cantidades, precios, descuentos o notas antes de emitir la factura final."
+                    : "Personaliza el logo, datos del cliente, productos, cantidades, precios e importe total."}
                 </p>
               </div>
               <button
                 type="button"
-                onClick={() => setIsFormModalOpen(false)}
+                disabled={saving}
+                onClick={() => {
+                  if (!saving) {
+                    setIsFormModalOpen(false);
+                    setConvertingBeforeInvoice(false);
+                  }
+                }}
                 aria-label="Cerrar formulario"
-                className="p-1.5 text-ink-light hover:text-ink rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-plum-500"
+                className="p-1.5 text-ink-light hover:text-ink rounded-lg disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-plum-500"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
+
+            {convertingBeforeInvoice && editingQuote && (
+              <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-900 flex items-center gap-2">
+                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                <span>
+                  Revisando <strong>{editingQuote.quoteNumber}</strong> antes de emitir la Factura Final.
+                  Al confirmar se generará el número de factura y se registrará en Ventas como pendiente de cobro.
+                </span>
+              </div>
+            )}
 
             {formError && (
               <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-700">
@@ -1213,8 +1424,9 @@ export default function CotizacionesPage() {
                                     items: prev.items.filter((it) => it.key !== item.key),
                                   }))
                                 }
-                                className="p-1 text-ink-light hover:text-rose-600 rounded-md"
+                                className="p-1 text-ink-light hover:text-rose-600 rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500"
                                 title="Quitar producto"
+                                aria-label={`Quitar ${item.productName || "producto"}`}
                               >
                                 <Trash2 className="w-3.5 h-3.5" />
                               </button>
@@ -1302,22 +1514,45 @@ export default function CotizacionesPage() {
                 </div>
               </div>
 
-              <div className="flex items-center justify-end gap-3 pt-3 border-t border-cream-200">
+              <div className="flex flex-wrap items-center justify-end gap-3 pt-3 border-t border-cream-200">
                 <button
                   type="button"
-                  onClick={() => setIsFormModalOpen(false)}
+                  onClick={() => {
+                    setIsFormModalOpen(false);
+                    setConvertingBeforeInvoice(false);
+                  }}
                   disabled={saving}
-                  className="px-4 py-2 border border-cream-300 rounded-xl text-ink font-semibold hover:bg-cream-100"
+                  className="px-4 py-2 border border-cream-300 rounded-xl text-ink font-semibold hover:bg-cream-100 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-plum-500"
                 >
                   Cancelar
                 </button>
+                {convertingBeforeInvoice && editingQuote && quoteForm.status === "APPROVED" && (
+                  <button
+                    type="button"
+                    disabled={saving}
+                    onClick={() =>
+                      void submitQuoteForm(
+                        editingQuote.status === "APPROVED" ? "SENT" : editingQuote.status
+                      )
+                    }
+                    className="px-4 py-2 border border-plum-300 bg-white hover:bg-plum-50 text-plum-700 font-semibold rounded-xl disabled:opacity-60 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-plum-500"
+                  >
+                    Solo guardar cotización
+                  </button>
+                )}
                 <button
                   type="submit"
                   disabled={saving}
-                  className="px-5 py-2 bg-plum-600 hover:bg-plum-700 text-white font-semibold rounded-xl shadow-md disabled:opacity-60 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-plum-500"
+                  className={`px-5 py-2 text-white font-semibold rounded-xl shadow-md disabled:opacity-60 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 ${
+                    quoteForm.status === "APPROVED"
+                      ? "bg-emerald-600 hover:bg-emerald-700 focus-visible:ring-emerald-500"
+                      : "bg-plum-600 hover:bg-plum-700 focus-visible:ring-plum-500"
+                  }`}
                 >
                   {saving
                     ? "Guardando..."
+                    : quoteForm.status === "APPROVED"
+                    ? "Guardar y Emitir Factura Final"
                     : editingQuote
                     ? "Actualizar Cotización"
                     : "Guardar Cotización"}
@@ -1333,8 +1568,14 @@ export default function CotizacionesPage() {
         <QuotePreviewModal
           quote={viewingQuote}
           updatingStatus={updatingStatusId === viewingQuote.id}
-          onClose={() => setViewingQuote(null)}
+          errorMessage={feedbackError}
+          onClose={() => {
+            setViewingQuote(null);
+            setFeedbackError(null);
+          }}
           onStatusChange={handleQuickStatusChange}
+          onEditBeforeInvoice={handleOpenEditForInvoice}
+          onInvoiceStatusChange={handleInvoiceStatusChange}
         />
       )}
     </div>
